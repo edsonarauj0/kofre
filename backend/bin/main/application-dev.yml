@@ -1,0 +1,28 @@
+spring:
+  datasource:
+    url: jdbc:mysql://localhost:3306/kofre_dev?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    username: ${MYSQL_DEV_USUARIO:root}
+    password: ${MYSQL_DEV_SENHA:${MYSQL_SENHA:root}}
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
+seguranca:
+  jwt:
+    segredo: ${JWT_SEGREDO_DEV:${JWT_SEGREDO:0123456789012345678901234567890101234567890123456789012345678901}}
+
+integracoes:
+  telegram:
+    enabled: ${TELEGRAM_ENABLED:false}
+    bot-token: ${TELEGRAM_BOT_TOKEN:}
+    webhook-secret: ${TELEGRAM_WEBHOOK_SECRET:}
+    allowed-user-id: ${TELEGRAM_ALLOWED_USER_ID:}
+    connection-token-ttl: ${TELEGRAM_CONNECTION_TOKEN_TTL:PT10M}
+    session-ttl: ${TELEGRAM_SESSION_TTL:P1D}
+    bot-username: ${TELEGRAM_BOT_USERNAME:}
+
+logging:
+  level:
+    org.springframework.security: INFO
+    com.kofre: DEBUG

@@ -1,0 +1,101 @@
+[INFO] Scanning for projects...
+[INFO] 
+[INFO] -------------------------< com.kofre:backend >--------------------------
+[INFO] Building backend 0.0.1-SNAPSHOT
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] >>> spring-boot:3.5.7:run (default-cli) > test-compile @ backend >>>
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ backend ---
+[INFO] Copying 3 resources from src\main\resources to target\classes
+[INFO] Copying 1 resource from src\main\resources to target\classes
+[INFO] 
+[INFO] --- compiler:3.14.1:compile (default-compile) @ backend ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ backend ---
+[INFO] skip non existing resourceDirectory D:\Projetos\kofre\backend\src\test\resources
+[INFO] 
+[INFO] --- compiler:3.14.1:testCompile (default-testCompile) @ backend ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 1 source file with javac [debug parameters release 21] to target\test-classes
+[WARNING] The following options were not recognized by any processor: '[mapstruct.defaultComponentModel]'
+[INFO] 
+[INFO] <<< spring-boot:3.5.7:run (default-cli) < test-compile @ backend <<<
+[INFO] 
+[INFO] 
+[INFO] --- spring-boot:3.5.7:run (default-cli) @ backend ---
+[INFO] Attaching agents: []
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v3.5.7)
+
+2026-04-26T01:17:11.172-03:00  INFO 16932 --- [kofre-backend] [           main] com.kofre.BackendApplication             : Starting BackendApplication using Java 21.0.10 with PID 16932 (D:\Projetos\kofre\backend\target\classes started by Edson in D:\Projetos\kofre\backend)
+2026-04-26T01:17:11.173-03:00 DEBUG 16932 --- [kofre-backend] [           main] com.kofre.BackendApplication             : Running with Spring Boot v3.5.7, Spring v6.2.12
+2026-04-26T01:17:11.173-03:00  INFO 16932 --- [kofre-backend] [           main] com.kofre.BackendApplication             : The following 1 profile is active: "dev"
+2026-04-26T01:17:11.867-03:00  INFO 16932 --- [kofre-backend] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Multiple Spring Data modules found, entering strict repository configuration mode
+2026-04-26T01:17:11.874-03:00  INFO 16932 --- [kofre-backend] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data JPA repositories in DEFAULT mode.
+2026-04-26T01:17:11.999-03:00  INFO 16932 --- [kofre-backend] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 121 ms. Found 5 JPA repository interfaces.
+2026-04-26T01:17:12.013-03:00  INFO 16932 --- [kofre-backend] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Multiple Spring Data modules found, entering strict repository configuration mode
+2026-04-26T01:17:12.020-03:00  INFO 16932 --- [kofre-backend] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data Redis repositories in DEFAULT mode.
+2026-04-26T01:17:12.034-03:00  INFO 16932 --- [kofre-backend] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface com.kofre.domain.repository.CategoriaRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
+2026-04-26T01:17:12.041-03:00  INFO 16932 --- [kofre-backend] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface com.kofre.domain.repository.ContaRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
+2026-04-26T01:17:12.041-03:00  INFO 16932 --- [kofre-backend] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface com.kofre.domain.repository.TokenAtualizacaoRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
+2026-04-26T01:17:12.041-03:00  INFO 16932 --- [kofre-backend] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface com.kofre.domain.repository.TransacaoRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
+2026-04-26T01:17:12.041-03:00  INFO 16932 --- [kofre-backend] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface com.kofre.domain.repository.UsuarioRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
+2026-04-26T01:17:12.047-03:00  INFO 16932 --- [kofre-backend] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 17 ms. Found 0 Redis repository interfaces.
+2026-04-26T01:17:12.583-03:00  INFO 16932 --- [kofre-backend] [           main] o.s.b.w.embedded.tomcat.TomcatWebServer  : Tomcat initialized with port 8081 (http)
+2026-04-26T01:17:12.596-03:00  INFO 16932 --- [kofre-backend] [           main] o.apache.catalina.core.StandardService   : Starting service [Tomcat]
+2026-04-26T01:17:12.603-03:00  INFO 16932 --- [kofre-backend] [           main] o.apache.catalina.core.StandardEngine    : Starting Servlet engine: [Apache Tomcat/10.1.48]
+2026-04-26T01:17:12.673-03:00  INFO 16932 --- [kofre-backend] [           main] o.a.c.c.C.[Tomcat].[localhost].[/]       : Initializing Spring embedded WebApplicationContext
+2026-04-26T01:17:12.673-03:00  INFO 16932 --- [kofre-backend] [           main] w.s.c.ServletWebServerApplicationContext : Root WebApplicationContext: initialization completed in 1465 ms
+2026-04-26T01:17:12.874-03:00  INFO 16932 --- [kofre-backend] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Starting...
+2026-04-26T01:17:13.017-03:00  INFO 16932 --- [kofre-backend] [           main] com.zaxxer.hikari.pool.HikariPool        : HikariPool-1 - Added connection com.mysql.cj.jdbc.ConnectionImpl@550fa96f
+2026-04-26T01:17:13.020-03:00  INFO 16932 --- [kofre-backend] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Start completed.
+2026-04-26T01:17:13.097-03:00  INFO 16932 --- [kofre-backend] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:mysql://localhost:3306/kofre_dev?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC (MySQL 8.0)
+2026-04-26T01:17:13.176-03:00  INFO 16932 --- [kofre-backend] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 1 migration (execution time 00:00.047s)
+2026-04-26T01:17:13.187-03:00  INFO 16932 --- [kofre-backend] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema `kofre_dev`: 1
+2026-04-26T01:17:13.208-03:00  INFO 16932 --- [kofre-backend] [           main] o.f.core.internal.command.DbMigrate      : Schema `kofre_dev` is up to date. No migration necessary.
+2026-04-26T01:17:13.284-03:00  INFO 16932 --- [kofre-backend] [           main] o.hibernate.jpa.internal.util.LogHelper  : HHH000204: Processing PersistenceUnitInfo [name: default]
+2026-04-26T01:17:13.347-03:00  INFO 16932 --- [kofre-backend] [           main] org.hibernate.Version                    : HHH000412: Hibernate ORM core version 6.6.33.Final
+2026-04-26T01:17:13.383-03:00  INFO 16932 --- [kofre-backend] [           main] o.h.c.internal.RegionFactoryInitiator    : HHH000026: Second-level cache disabled
+2026-04-26T01:17:13.603-03:00  INFO 16932 --- [kofre-backend] [           main] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-04-26T01:17:13.680-03:00  INFO 16932 --- [kofre-backend] [           main] org.hibernate.orm.connections.pooling    : HHH10001005: Database info:
+	Database JDBC URL [Connecting through datasource 'HikariDataSource (HikariPool-1)']
+	Database driver: undefined/unknown
+	Database version: 8.0.45
+	Autocommit mode: undefined/unknown
+	Isolation level: undefined/unknown
+	Minimum pool size: undefined/unknown
+	Maximum pool size: undefined/unknown
+2026-04-26T01:17:14.444-03:00  INFO 16932 --- [kofre-backend] [           main] o.h.e.t.j.p.i.JtaPlatformInitiator       : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-04-26T01:17:14.485-03:00  INFO 16932 --- [kofre-backend] [           main] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
+2026-04-26T01:17:14.742-03:00 DEBUG 16932 --- [kofre-backend] [           main] c.kofre.interfaces.security.FiltroJwt    : Filter 'filtroJwt' configured for use
+2026-04-26T01:17:14.819-03:00  INFO 16932 --- [kofre-backend] [           main] eAuthenticationProviderManagerConfigurer : Global AuthenticationManager configured with AuthenticationProvider bean with name authenticationProvider
+2026-04-26T01:17:14.819-03:00  WARN 16932 --- [kofre-backend] [           main] r$InitializeUserDetailsManagerConfigurer : Global AuthenticationManager configured with an AuthenticationProvider bean. UserDetailsService beans will not be used by Spring Security for automatically configuring username/password login. Consider removing the AuthenticationProvider bean. Alternatively, consider using the UserDetailsService in a manually instantiated DaoAuthenticationProvider. If the current configuration is intentional, to turn off this warning, increase the logging level of 'org.springframework.security.config.annotation.authentication.configuration.InitializeUserDetailsBeanManagerConfigurer' to ERROR
+2026-04-26T01:17:15.992-03:00  INFO 16932 --- [kofre-backend] [           main] o.s.b.w.embedded.tomcat.TomcatWebServer  : Tomcat started on port 8081 (http) with context path '/'
+2026-04-26T01:17:15.999-03:00  INFO 16932 --- [kofre-backend] [           main] com.kofre.BackendApplication             : Started BackendApplication in 5.215 seconds (process running for 5.514)
+2026-04-26T01:17:42.304-03:00  INFO 16932 --- [kofre-backend] [omcat-handler-0] o.a.c.c.C.[Tomcat].[localhost].[/]       : Initializing Spring DispatcherServlet 'dispatcherServlet'
+2026-04-26T01:17:42.304-03:00  INFO 16932 --- [kofre-backend] [omcat-handler-0] o.s.web.servlet.DispatcherServlet        : Initializing Servlet 'dispatcherServlet'
+2026-04-26T01:17:42.304-03:00  INFO 16932 --- [kofre-backend] [omcat-handler-0] o.s.web.servlet.DispatcherServlet        : Completed initialization in 0 ms
+2026-04-26T01:18:09.097-03:00  WARN 16932 --- [kofre-backend] [omcat-handler-5] c.k.i.cache.CacheSessaoService           : Nao foi possivel registrar sessao no Redis para o usuario 01295572-1bef-4140-8205-94bb1bd79fd4: Unable to connect to Redis
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  01:42 min
+[INFO] Finished at: 2026-04-26T01:18:48-03:00
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal org.springframework.boot:spring-boot-maven-plugin:3.5.7:run (default-cli) on project backend: Process terminated with exit code: -1 -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException

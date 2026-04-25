@@ -1,0 +1,8 @@
+target
+bin
+.env
+*.log
+run-current.out.log
+run-current.err.log
+temp-backend.out.log
+temp-backend.err.log

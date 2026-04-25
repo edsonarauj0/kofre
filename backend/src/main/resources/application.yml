@@ -1,0 +1,63 @@
+spring:
+  config:
+    import: optional:file:.env[.properties],optional:file:backend/.env[.properties],optional:file:../.env[.properties]
+  application:
+    name: kofre-backend
+  profiles:
+    active: dev
+  datasource:
+    url: jdbc:mysql://localhost:3306/kofre?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    username: ${MYSQL_USUARIO:root}
+    password: ${MYSQL_SENHA:root}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: true
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      timeout: 3s
+  threads:
+    virtual:
+      enabled: true
+  jackson:
+    default-property-inclusion: non_null
+
+server:
+  port: ${PORT:8080}
+  error:
+    include-message: never
+
+springdoc:
+  api-docs:
+    path: /api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+seguranca:
+  jwt:
+    emissor: kofre-api
+    segredo: ${JWT_SEGREDO:0123456789012345678901234567890101234567890123456789012345678901}
+    expiracao-access-token: PT1H
+    expiracao-refresh-token: P7D
+  cookies:
+    access-token-nome: KOFRE_ACCESS_TOKEN
+    refresh-token-nome: KOFRE_REFRESH_TOKEN
+    same-site: Strict
+    secure: false
+    domain:
+
+integracoes:
+  telegram:
+    enabled: ${TELEGRAM_ENABLED:false}
+    bot-token: ${TELEGRAM_BOT_TOKEN:}
+    webhook-secret: ${TELEGRAM_WEBHOOK_SECRET:}
+    allowed-user-id: ${TELEGRAM_ALLOWED_USER_ID:}
+    connection-token-ttl: ${TELEGRAM_CONNECTION_TOKEN_TTL:PT10M}
+    session-ttl: ${TELEGRAM_SESSION_TTL:P1D}
+    bot-username: ${TELEGRAM_BOT_USERNAME:}

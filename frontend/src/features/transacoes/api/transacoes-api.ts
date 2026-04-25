@@ -1,0 +1,81 @@
+import { http } from "@/shared/lib/http"
+import type { TipoTransacao, Transacao } from "@/shared/types/financeiro"
+
+export interface CategoriaApi {
+  id: string
+  nome: string
+  cor: string
+  icone: string
+}
+
+interface TransacaoResponseApi {
+  id: string
+  descricao: string
+  tipo: Uppercase<TipoTransacao>
+  valor: number
+  dataLancamento: string
+  observacao?: string | null
+  contaId: string
+  categoriaId: string
+}
+
+interface CriarCategoriaRequest {
+  nome: string
+  cor: string
+  icone: string
+}
+
+interface CriarTransacaoRequest {
+  descricao: string
+  tipo: Uppercase<TipoTransacao>
+  valor: number
+  dataLancamento: string
+  observacao?: string
+  contaId: string
+  categoriaId: string
+}
+
+function mapearTransacao(
+  transacao: TransacaoResponseApi,
+  categorias: CategoriaApi[],
+  contas: { id: string; nome: string }[]
+): Transacao {
+  const categoria = categorias.find((item) => item.id === transacao.categoriaId)
+  const conta = contas.find((item) => item.id === transacao.contaId)
+
+  return {
+    id: transacao.id,
+    descricao: transacao.descricao,
+    categoria: categoria?.nome ?? "Sem categoria",
+    subcategoria: categoria?.nome ?? "Sem categoria",
+    valor: transacao.valor,
+    tipo: transacao.tipo.toLowerCase() as TipoTransacao,
+    conta: conta?.nome ?? "Conta",
+    tag: "api",
+    data: transacao.dataLancamento,
+    recorrente: false,
+  }
+}
+
+export async function listarCategoriasApi() {
+  const { data } = await http.get<CategoriaApi[]>("/categorias")
+  return data
+}
+
+export async function criarCategoriaApi(payload: CriarCategoriaRequest) {
+  const { data } = await http.post<CategoriaApi>("/categorias", payload)
+  return data
+}
+
+export async function listarTransacoesApi(
+  categorias: CategoriaApi[],
+  contas: { id: string; nome: string }[]
+) {
+  const { data } = await http.get<TransacaoResponseApi[]>("/transacoes")
+  return data.map((item) => mapearTransacao(item, categorias, contas))
+}
+
+export async function criarTransacaoApi(payload: CriarTransacaoRequest) {
+  const { data } = await http.post<TransacaoResponseApi>("/transacoes", payload)
+  return data
+}
