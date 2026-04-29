@@ -1,6 +1,7 @@
 package com.kofre.domain.service;
 
 import com.kofre.application.dto.TelegramDtos.TelegramConnectTokenResponse;
+import com.kofre.application.dto.TelegramDtos.TelegramBridgeContextResponse;
 import com.kofre.application.dto.TelegramDtos.TelegramLinkStatusResponse;
 import com.kofre.domain.model.TelegramConnectionToken;
 import com.kofre.domain.model.TelegramSession;
@@ -121,6 +122,35 @@ public class TelegramService {
         telegramSessionService.criarOuRenovar(usuario, telegramUserId);
         log.info("Conta Telegram vinculada ao usuario {}", usuario.getId());
         return usuario;
+    }
+
+    @Transactional(readOnly = true)
+    public TelegramBridgeContextResponse consultarContextoBot(String telegramUserId, String telegramChatId) {
+        Optional<TelegramUserLink> linkOpt = telegramUserLinkRepository
+                .findByTelegramUserIdAndTelegramChatIdAndAtivoTrueAndExcluidoFalse(telegramUserId, telegramChatId);
+
+        if (linkOpt.isEmpty()) {
+            return new TelegramBridgeContextResponse(
+                    false,
+                    false,
+                    null,
+                    null,
+                    telegramChatId,
+                    telegramUserId,
+                    null);
+        }
+
+        TelegramUserLink link = linkOpt.get();
+        Optional<TelegramSession> sessao = telegramSessionService.buscarSessaoAtiva(telegramUserId);
+
+        return new TelegramBridgeContextResponse(
+                true,
+                sessao.isPresent(),
+                link.getUsuario().getId().toString(),
+                link.getUsuario().getNome(),
+                link.getTelegramChatId(),
+                link.getTelegramUserId(),
+                sessao.map(TelegramSession::getExpiraEm).orElse(null));
     }
 
     @Transactional(readOnly = true)

@@ -13,11 +13,18 @@ seguranca:
     segredo: ${JWT_SEGREDO_DEV:${JWT_SEGREDO:0123456789012345678901234567890101234567890123456789012345678901}}
 
 integracoes:
+  firebase:
+    enabled: ${FIREBASE_ENABLED:false}
+    project-id: ${FIREBASE_PROJECT_ID:}
+    client-email: ${FIREBASE_CLIENT_EMAIL:}
+    private-key: ${FIREBASE_PRIVATE_KEY:}
   telegram:
     enabled: ${TELEGRAM_ENABLED:false}
     bot-token: ${TELEGRAM_BOT_TOKEN:}
     webhook-secret: ${TELEGRAM_WEBHOOK_SECRET:}
     allowed-user-id: ${TELEGRAM_ALLOWED_USER_ID:}
+    bridge-secret: ${TELEGRAM_BRIDGE_SECRET:}
+    gateway-base-url: ${TELEGRAM_GATEWAY_BASE_URL:}
     connection-token-ttl: ${TELEGRAM_CONNECTION_TOKEN_TTL:PT10M}
     session-ttl: ${TELEGRAM_SESSION_TTL:P1D}
     bot-username: ${TELEGRAM_BOT_USERNAME:}

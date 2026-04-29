@@ -1,0 +1,64 @@
+services:
+  caddy:
+    image: caddy:2.10
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+
+  backend:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      PORT: 8080
+      MYSQL_URL: jdbc:mysql://mysql:3306/kofre_prod?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      MYSQL_USUARIO: kofre
+      MYSQL_SENHA: altere_esta_senha
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_USUARIO:
+      REDIS_SENHA:
+      JWT_SEGREDO: altere_este_jwt_com_64_chars_ou_mais
+      COOKIE_DOMAIN:
+      TELEGRAM_ENABLED: "true"
+      TELEGRAM_BOT_TOKEN:
+      TELEGRAM_WEBHOOK_SECRET:
+      TELEGRAM_ALLOWED_USER_ID:
+      TELEGRAM_BOT_USERNAME:
+    depends_on:
+      - mysql
+      - redis
+
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    command: --default-authentication-plugin=caching_sha2_password
+    environment:
+      MYSQL_DATABASE: kofre_prod
+      MYSQL_USER: kofre
+      MYSQL_PASSWORD: altere_esta_senha
+      MYSQL_ROOT_PASSWORD: altere_root_tambem
+    volumes:
+      - mysql_data:/var/lib/mysql
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+
+volumes:
+  caddy_data:
+  caddy_config:
+  mysql_data:
+  redis_data:

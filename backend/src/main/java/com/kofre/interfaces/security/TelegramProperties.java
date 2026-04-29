@@ -9,6 +9,8 @@ public record TelegramProperties(
         String botToken,
         String webhookSecret,
         String allowedUserId,
+        String bridgeSecret,
+        String gatewayBaseUrl,
         Duration connectionTokenTtl,
         Duration sessionTtl,
         String botUsername) {
