@@ -13,7 +13,9 @@ public record TelegramProperties(
         String gatewayBaseUrl,
         Duration connectionTokenTtl,
         Duration sessionTtl,
-        String botUsername) {
+        String botUsername,
+        boolean eventProcessingEnabled,
+        long eventProcessingDelayMs) {
 
     public boolean possuiAllowedUserId() {
         return allowedUserId != null && !allowedUserId.isBlank();

@@ -1,11 +1,13 @@
 package com.kofre.interfaces.rest;
 
 import com.kofre.application.dto.TelegramDtos.TelegramConnectTokenResponse;
+import com.kofre.application.dto.TelegramDtos.TelegramEventProcessingResponse;
 import com.kofre.application.dto.TelegramDtos.TelegramFirestoreEventResponse;
 import com.kofre.application.dto.TelegramDtos.TelegramFirestoreMessageResponse;
 import com.kofre.application.dto.TelegramDtos.TelegramLinkStatusResponse;
 import com.kofre.application.dto.TelegramDtos.TelegramSendRequest;
 import com.kofre.domain.service.FirebaseTelegramService;
+import com.kofre.domain.service.TelegramEventProcessorService;
 import com.kofre.domain.service.TelegramGatewayService;
 import com.kofre.domain.service.TelegramService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -32,6 +34,7 @@ public class TelegramController extends BaseController {
     private final TelegramService telegramService;
     private final FirebaseTelegramService firebaseTelegramService;
     private final TelegramGatewayService telegramGatewayService;
+    private final TelegramEventProcessorService telegramEventProcessorService;
 
     @PostMapping("/connect-token")
     @Operation(summary = "Gerar token temporario para conectar o Telegram")
@@ -75,5 +78,15 @@ public class TelegramController extends BaseController {
     @Operation(summary = "Enviar mensagem para o Telegram pelo gateway TypeScript")
     public void enviarMensagem(Authentication authentication, @RequestBody TelegramSendRequest request) {
         telegramGatewayService.enviarMensagemUsuario(obterUsuario(authentication), request.texto());
+    }
+
+    @PostMapping("/process-events")
+    @Operation(summary = "Processar eventos estruturados do Telegram salvos no Firebase")
+    public TelegramEventProcessingResponse processarEventos(
+            Authentication authentication,
+            @RequestParam(defaultValue = "20") int limit) {
+
+        obterUsuarioId(authentication);
+        return telegramEventProcessorService.processarEventosPendentes(limit);
     }
 }

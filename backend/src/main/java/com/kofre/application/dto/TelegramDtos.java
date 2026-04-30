@@ -20,7 +20,8 @@ public final class TelegramDtos {
             String telegramChatIdMascarado,
             String telegramUserIdMascarado,
             OffsetDateTime sessaoExpiraEm,
-            String botUsername) {
+            String botUsername,
+            TelegramConnectTokenResponse tokenConexao) {
     }
 
     public record TelegramBridgeConnectRequest(
@@ -56,7 +57,24 @@ public final class TelegramDtos {
             String status,
             String source,
             Long telegramUpdateId,
-            OffsetDateTime createdAt) {
+            OffsetDateTime createdAt,
+            Map<String, Object> metadata) {
+    }
+
+    public record TelegramPendingStructuredEvent(
+            String id,
+            String appUserId,
+            String text,
+            String status,
+            Long telegramUpdateId,
+            OffsetDateTime createdAt,
+            Map<String, Object> metadata) {
+    }
+
+    public record TelegramEventProcessingResponse(
+            int processados,
+            int ignorados,
+            int falhas) {
     }
 
     public record TelegramSendRequest(

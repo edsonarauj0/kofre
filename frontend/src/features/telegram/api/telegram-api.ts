@@ -13,6 +13,7 @@ export interface TelegramLinkStatusResponse {
   telegramUserIdMascarado: string | null
   sessaoExpiraEm: string | null
   botUsername: string | null
+  tokenConexao: TelegramConnectTokenResponse | null
 }
 
 export async function gerarTokenTelegramApi() {

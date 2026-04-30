@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   IconBrandTelegram,
+  IconCopy,
   IconPlugConnected,
   IconShieldLock,
 } from "@tabler/icons-react"
@@ -40,7 +41,15 @@ export function PaginaConta() {
   })
 
   const status = statusTelegramQuery.data
-  const tokenAtual = gerarTokenMutation.data
+  const tokenAtual = gerarTokenMutation.data ?? status?.tokenConexao ?? null
+
+  async function copiarToken() {
+    if (!tokenAtual) {
+      return
+    }
+
+    await navigator.clipboard.writeText(tokenAtual.token)
+  }
 
   return (
     <div className="space-y-6">
@@ -85,12 +94,20 @@ export function PaginaConta() {
 
             {tokenAtual ? (
               <div className="rounded-xl border border-primary/20 bg-primary/5 p-4">
-                <p className="text-xs font-medium text-muted-foreground">
-                  Codigo temporario
-                </p>
-                <p className="mt-1 font-mono text-3xl font-semibold tracking-[0.3em]">
-                  {tokenAtual.token}
-                </p>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-medium text-muted-foreground">
+                      Codigo de conexao
+                    </p>
+                    <p className="mt-1 font-mono text-3xl font-semibold tracking-[0.3em]">
+                      {tokenAtual.token}
+                    </p>
+                  </div>
+                  <Button type="button" variant="outline" size="sm" onClick={() => void copiarToken()}>
+                    <IconCopy />
+                    Copiar token
+                  </Button>
+                </div>
                 <p className="mt-2 text-xs text-muted-foreground">
                   Expira em {formatarData(tokenAtual.expiraEm)}
                 </p>
@@ -108,7 +125,9 @@ export function PaginaConta() {
                 <IconPlugConnected />
                 {gerarTokenMutation.isPending
                   ? "Gerando codigo..."
-                  : "Gerar codigo de conexao"}
+                  : tokenAtual
+                    ? "Reutilizar token atual"
+                    : "Gerar codigo de conexao"}
               </Button>
               <Button
                 variant="outline"

@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
+
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 
 import { firestore } from "./firebase.js";
-import type { KofreBridgeContext } from "./types.js";
+import { config } from "./config.js";
+import type { FirebaseTelegramConnectToken, KofreBridgeContext } from "./types.js";
 
 type MessageDirection = "incoming" | "outgoing";
 
@@ -22,7 +25,14 @@ interface SaveEventInput {
   telegramChatId: string
   telegramUserId: string
   text: string
+  status?: string
   telegramUpdateId?: number
+  metadata?: Record<string, unknown>
+}
+
+export interface TelegramHistoricoMensagem {
+  direction: "incoming" | "outgoing"
+  text: string
 }
 
 export async function salvarLinkTelegram(contexto: KofreBridgeContext) {
@@ -36,6 +46,7 @@ export async function salvarLinkTelegram(contexto: KofreBridgeContext) {
     appUserNome: contexto.appUserNome,
     telegramChatId: contexto.telegramChatId,
     telegramUserId: contexto.telegramUserId,
+    vinculado: true,
     sessaoAtiva: contexto.sessaoAtiva,
     sessaoExpiraEm: contexto.sessaoExpiraEm,
     atualizadoEm: FieldValue.serverTimestamp()
@@ -45,10 +56,123 @@ export async function salvarLinkTelegram(contexto: KofreBridgeContext) {
     appUserNome: contexto.appUserNome,
     currentTelegramChatId: contexto.telegramChatId,
     currentTelegramUserId: contexto.telegramUserId,
+    vinculado: true,
     sessaoAtiva: contexto.sessaoAtiva,
     sessaoExpiraEm: contexto.sessaoExpiraEm,
     atualizadoEm: FieldValue.serverTimestamp()
   }, { merge: true });
+}
+
+export async function consumirTokenConexao(
+  token: string,
+  telegramChatId: string,
+  telegramUserId: string
+): Promise<KofreBridgeContext> {
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const tokenSnapshot = await firestore.collection("telegram_connect_tokens").doc(tokenHash).get();
+
+  if (!tokenSnapshot.exists) {
+    throw new Error("Codigo de conexao inexistente");
+  }
+
+  const tokenData = tokenSnapshot.data() as FirebaseTelegramConnectToken | undefined;
+  if (!tokenData?.appUserId) {
+    throw new Error("Codigo de conexao invalido");
+  }
+
+  if (tokenData.utilizado) {
+    throw new Error("Codigo de conexao ja utilizado");
+  }
+
+  const expiraEm = tokenData.expiraEm ? new Date(tokenData.expiraEm) : null;
+  if (!expiraEm || Number.isNaN(expiraEm.getTime()) || expiraEm.getTime() < Date.now()) {
+    throw new Error("Codigo de conexao expirado");
+  }
+
+  const sessaoExpiraEm = new Date(Date.now() + config.telegramSessionTtlHours * 60 * 60 * 1000).toISOString();
+
+  await tokenSnapshot.ref.set({
+    utilizado: true,
+    usadoEm: FieldValue.serverTimestamp(),
+    telegramChatId,
+    telegramUserId
+  }, { merge: true });
+
+  const contexto: KofreBridgeContext = {
+    vinculado: true,
+    sessaoAtiva: true,
+    appUserId: tokenData.appUserId,
+    appUserNome: tokenData.appUserNome ?? null,
+    telegramChatId,
+    telegramUserId,
+    sessaoExpiraEm
+  };
+
+  await salvarLinkTelegram(contexto);
+  return contexto;
+}
+
+export async function buscarContextoTelegram(
+  telegramChatId: string,
+  telegramUserId: string
+): Promise<KofreBridgeContext> {
+  const linkId = `${telegramUserId}_${telegramChatId}`;
+  const linkSnapshot = await firestore.collection("telegram_links").doc(linkId).get();
+
+  if (!linkSnapshot.exists) {
+    return {
+      vinculado: false,
+      sessaoAtiva: false,
+      appUserId: null,
+      appUserNome: null,
+      telegramChatId,
+      telegramUserId,
+      sessaoExpiraEm: null
+    };
+  }
+
+  const linkData = linkSnapshot.data() as Record<string, unknown> | undefined;
+  const appUserId = typeof linkData?.appUserId === "string" ? linkData.appUserId : null;
+
+  if (!appUserId) {
+    return {
+      vinculado: false,
+      sessaoAtiva: false,
+      appUserId: null,
+      appUserNome: null,
+      telegramChatId,
+      telegramUserId,
+      sessaoExpiraEm: null
+    };
+  }
+
+  const userSnapshot = await firestore.collection("telegram_users").doc(appUserId).get();
+  const userData = userSnapshot.exists
+    ? (userSnapshot.data() as Record<string, unknown> | undefined)
+    : undefined;
+
+  const sessaoExpiraEm = typeof userData?.sessaoExpiraEm === "string"
+    ? userData.sessaoExpiraEm
+    : typeof linkData?.sessaoExpiraEm === "string"
+      ? linkData.sessaoExpiraEm
+      : null;
+
+  const sessaoAtiva = Boolean(userData?.sessaoAtiva ?? linkData?.sessaoAtiva)
+    && (!sessaoExpiraEm || new Date(sessaoExpiraEm).getTime() >= Date.now());
+
+  return {
+    vinculado: Boolean(userData?.vinculado ?? linkData?.vinculado ?? true),
+    sessaoAtiva,
+    appUserId,
+    appUserNome: typeof userData?.appUserNome === "string"
+      ? userData.appUserNome
+      : typeof linkData?.appUserNome === "string"
+        ? linkData.appUserNome
+        : null,
+    telegramChatId,
+    telegramUserId,
+    sessaoExpiraEm
+  };
 }
 
 export async function salvarMensagem(input: SaveMessageInput) {
@@ -79,20 +203,44 @@ export async function salvarEventoPendente(input: SaveEventInput) {
     ? `evt_${input.telegramUpdateId}`
     : `evt_${Date.now()}`;
 
+  const payload = {
+    appUserId: input.appUserId,
+    telegramChatId: input.telegramChatId,
+    telegramUserId: input.telegramUserId,
+    text: input.text,
+    status: input.status ?? "pending",
+    source: "telegram",
+    telegramUpdateId: input.telegramUpdateId ?? null,
+    metadata: input.metadata ?? {},
+    createdAt: FieldValue.serverTimestamp()
+  };
+
   await firestore.collection("telegram_users")
     .doc(input.appUserId)
     .collection("events")
     .doc(eventId)
-    .set({
-      appUserId: input.appUserId,
-      telegramChatId: input.telegramChatId,
-      telegramUserId: input.telegramUserId,
-      text: input.text,
-      status: "pending",
-      source: "telegram",
-      telegramUpdateId: input.telegramUpdateId ?? null,
-      createdAt: FieldValue.serverTimestamp()
-    }, { merge: true });
+    .set(payload, { merge: true });
+
+  await firestore.collection("telegram_pending_events")
+    .doc(eventId)
+    .set(payload, { merge: true });
+}
+
+export async function listarMensagensRecentes(appUserId: string, limite = 8): Promise<TelegramHistoricoMensagem[]> {
+  const snapshot = await firestore.collection("telegram_users")
+    .doc(appUserId)
+    .collection("messages")
+    .orderBy("createdAt")
+    .limitToLast(limite)
+    .get();
+
+  return snapshot.docs
+    .map((doc) => doc.data())
+    .map((data) => ({
+      direction: (data.direction === "outgoing" ? "outgoing" : "incoming") as TelegramHistoricoMensagem["direction"],
+      text: typeof data.text === "string" ? data.text : ""
+    }))
+    .filter((item) => item.text.trim().length > 0);
 }
 
 export async function buscarUsuarioTelegram(appUserId: string) {
@@ -106,10 +254,22 @@ export async function registrarStatusSessao(contexto: KofreBridgeContext) {
   }
 
   await firestore.collection("telegram_users").doc(contexto.appUserId).set({
+    vinculado: contexto.vinculado,
     sessaoAtiva: contexto.sessaoAtiva,
     sessaoExpiraEm: contexto.sessaoExpiraEm,
     atualizadoEm: FieldValue.serverTimestamp()
   }, { merge: true });
+
+  if (contexto.telegramUserId && contexto.telegramChatId) {
+    await firestore.collection("telegram_links")
+      .doc(`${contexto.telegramUserId}_${contexto.telegramChatId}`)
+      .set({
+        vinculado: contexto.vinculado,
+        sessaoAtiva: contexto.sessaoAtiva,
+        sessaoExpiraEm: contexto.sessaoExpiraEm,
+        atualizadoEm: FieldValue.serverTimestamp()
+      }, { merge: true });
+  }
 }
 
 export async function salvarMensagemNaoVinculada(

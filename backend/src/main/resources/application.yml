@@ -57,6 +57,8 @@ integracoes:
     enabled: ${FIREBASE_ENABLED:false}
     project-id: ${FIREBASE_PROJECT_ID:}
     client-email: ${FIREBASE_CLIENT_EMAIL:}
+    client-id: ${FIREBASE_CLIENT_ID:}
+    private-key-id: ${FIREBASE_PRIVATE_KEY_ID:}
     private-key: ${FIREBASE_PRIVATE_KEY:}
   telegram:
     enabled: ${TELEGRAM_ENABLED:false}
@@ -65,6 +67,8 @@ integracoes:
     allowed-user-id: ${TELEGRAM_ALLOWED_USER_ID:}
     bridge-secret: ${TELEGRAM_BRIDGE_SECRET:}
     gateway-base-url: ${TELEGRAM_GATEWAY_BASE_URL:}
-    connection-token-ttl: ${TELEGRAM_CONNECTION_TOKEN_TTL:PT10M}
+    connection-token-ttl: ${TELEGRAM_CONNECTION_TOKEN_TTL:P7D}
     session-ttl: ${TELEGRAM_SESSION_TTL:P1D}
     bot-username: ${TELEGRAM_BOT_USERNAME:}
+    event-processing-enabled: ${TELEGRAM_EVENT_PROCESSING_ENABLED:true}
+    event-processing-delay-ms: ${TELEGRAM_EVENT_PROCESSING_DELAY_MS:30000}

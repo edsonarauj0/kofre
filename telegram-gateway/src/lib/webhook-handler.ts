@@ -1,13 +1,34 @@
-import { conectarContaTelegram, consultarContextoTelegram } from "./kofre-backend.js";
 import {
+  buscarContextoTelegram,
+  consumirTokenConexao,
+  listarMensagensRecentes,
   registrarStatusSessao,
   salvarEventoPendente,
   salvarLinkTelegram,
   salvarMensagem,
   salvarMensagemNaoVinculada
 } from "./firestore-telegram.js";
+import { processarMensagemComAi } from "./ai.js";
+import type { IntencaoTransacao } from "./ai.js";
+import { config } from "./config.js";
 import { enviarMensagemTelegram } from "./telegram.js";
 import type { TelegramUpdate } from "./types.js";
+
+function resumirErro(error: unknown) {
+  if (error instanceof Error) {
+    return error.message.slice(0, 400);
+  }
+
+  if (typeof error === "string") {
+    return error.slice(0, 400);
+  }
+
+  try {
+    return JSON.stringify(error).slice(0, 400);
+  } catch {
+    return "unknown_error";
+  }
+}
 
 function extrairTokenConexao(texto: string) {
   const restante = texto.replace("/conectar", "").trim();
@@ -48,7 +69,7 @@ export async function processarUpdateTelegram(update: TelegramUpdate) {
     }
 
     try {
-      const contexto = await conectarContaTelegram(token, telegramChatId, telegramUserId);
+      const contexto = await consumirTokenConexao(token, telegramChatId, telegramUserId);
       await salvarLinkTelegram(contexto);
 
       if (contexto.appUserId) {
@@ -85,7 +106,7 @@ export async function processarUpdateTelegram(update: TelegramUpdate) {
     return;
   }
 
-  const contexto = await consultarContextoTelegram(telegramChatId, telegramUserId);
+  const contexto = await buscarContextoTelegram(telegramChatId, telegramUserId);
   await registrarStatusSessao(contexto);
 
   if (!contexto.vinculado || !contexto.appUserId) {
@@ -121,15 +142,72 @@ export async function processarUpdateTelegram(update: TelegramUpdate) {
     return;
   }
 
+  let resposta = "Mensagem recebida com seguranca. Ela ja foi salva no Firebase para o Kofre processar.";
+  let aiUtilizada = false;
+  let aiFallbackMotivo = "ai_disabled";
+  let aiErrorMessage: string | null = null;
+  let aiIntentType: string | null = null;
+  let aiNeedsReview = true;
+  let aiTransaction: IntencaoTransacao | null = null;
+
+  try {
+    const historico = await listarMensagensRecentes(contexto.appUserId, 8);
+    const resultadoAi = await processarMensagemComAi({
+      appUserNome: contexto.appUserNome,
+      mensagemAtual: text,
+      historico
+    });
+
+    if (resultadoAi) {
+      resposta = resultadoAi.assistantReply;
+      aiUtilizada = true;
+      aiIntentType = resultadoAi.intentType;
+      aiNeedsReview = resultadoAi.needsReview;
+      aiTransaction = resultadoAi.transaction;
+      aiFallbackMotivo = "";
+    } else {
+      aiFallbackMotivo = config.aiConfigured ? "empty_ai_response" : "ai_not_configured";
+      console.warn("[telegram-gateway] Resposta de IA indisponivel, usando fallback.", {
+        appUserId: contexto.appUserId,
+        telegramChatId,
+        telegramUserId,
+        aiConfigured: config.aiConfigured,
+        aiProvider: config.aiProvider
+      });
+    }
+  } catch (error) {
+    resposta = "Mensagem recebida com seguranca. Ela ja foi salva no Firebase para o Kofre processar.";
+    aiFallbackMotivo = "ai_error";
+    aiErrorMessage = resumirErro(error);
+    console.error("[telegram-gateway] Falha ao gerar resposta com IA.", {
+      appUserId: contexto.appUserId,
+      telegramChatId,
+      telegramUserId,
+      aiProvider: config.aiProvider,
+      error
+    });
+  }
+
   await salvarEventoPendente({
     appUserId: contexto.appUserId,
     telegramChatId,
     telegramUserId,
     text,
-    telegramUpdateId: updateId
+    telegramUpdateId: updateId,
+    status: aiUtilizada ? "parsed" : "pending",
+    metadata: {
+      aiEnabled: config.aiEnabled,
+      aiConfigured: config.aiConfigured,
+      aiProvider: config.aiProvider,
+      aiUtilizada,
+      aiFallbackMotivo: aiFallbackMotivo || null,
+      aiErrorMessage,
+      intentType: aiIntentType,
+      needsReview: aiNeedsReview,
+      transaction: aiTransaction
+    }
   });
 
-  const resposta = "Mensagem recebida com seguranca. Ela ja foi salva no Firebase para o Kofre processar.";
   await enviarMensagemTelegram(telegramChatId, resposta);
   await salvarMensagem({
     appUserId: contexto.appUserId,
@@ -139,6 +217,17 @@ export async function processarUpdateTelegram(update: TelegramUpdate) {
     direction: "outgoing",
     status: "sent",
     source: "telegram_gateway",
-    telegramUpdateId: updateId
+    telegramUpdateId: updateId,
+    metadata: {
+      aiEnabled: config.aiEnabled,
+      aiConfigured: config.aiConfigured,
+      aiProvider: config.aiProvider,
+      aiUtilizada,
+      aiFallbackMotivo: aiFallbackMotivo || null,
+      aiErrorMessage,
+      intentType: aiIntentType,
+      needsReview: aiNeedsReview,
+      transaction: aiTransaction
+    }
   });
 }

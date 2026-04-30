@@ -30,6 +30,14 @@ export interface KofreBridgeContext {
 
 export interface KofreBridgeConnectResponse extends KofreBridgeContext {}
 
+export interface FirebaseTelegramConnectToken {
+  appUserId: string
+  appUserNome: string | null
+  tokenHash: string
+  expiraEm: string | null
+  utilizado: boolean
+}
+
 export interface TelegramSendPayload {
   appUserId?: string
   chatId?: string

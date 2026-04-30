@@ -12,6 +12,10 @@ import org.springframework.data.repository.query.Param;
 public interface TelegramConnectionTokenRepository extends JpaRepository<TelegramConnectionToken, UUID> {
     Optional<TelegramConnectionToken> findByTokenHashAndUtilizadoFalseAndExpiraEmAfter(String tokenHash, OffsetDateTime agora);
 
+    Optional<TelegramConnectionToken> findFirstByUsuarioIdAndUtilizadoFalseAndExcluidoFalseAndExpiraEmAfterOrderByExpiraEmDesc(
+            UUID usuarioId,
+            OffsetDateTime agora);
+
     @Modifying
     @Query("""
             update TelegramConnectionToken token

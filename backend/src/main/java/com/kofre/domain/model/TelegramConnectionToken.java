@@ -23,6 +23,9 @@ public class TelegramConnectionToken extends EntidadeAuditavel {
     @Column(name = "token_hash", nullable = false, unique = true, length = 128)
     private String tokenHash;
 
+    @Column(name = "token_valor", length = 32)
+    private String tokenValor;
+
     @Column(name = "expira_em", nullable = false)
     private OffsetDateTime expiraEm;
 

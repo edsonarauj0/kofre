@@ -7,6 +7,8 @@ public record FirebaseProperties(
         boolean enabled,
         String projectId,
         String clientEmail,
+        String clientId,
+        String privateKeyId,
         String privateKey) {
 
     public boolean configurado() {
