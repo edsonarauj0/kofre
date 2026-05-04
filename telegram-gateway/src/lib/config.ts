@@ -24,6 +24,7 @@ export const config = {
     .map((value) => value.trim())
     .filter(Boolean),
   geminiRetryAttempts: Number(process.env.GEMINI_RETRY_ATTEMPTS ?? "2"),
+  kofreBackendUrl: process.env.KOFRE_BACKEND_URL?.trim() || "",
   kofreInternalSecret: process.env.KOFRE_INTERNAL_SECRET?.trim() || "",
   firebaseProjectId: required(process.env.FIREBASE_PROJECT_ID, "FIREBASE_PROJECT_ID"),
   firebaseClientEmail: required(process.env.FIREBASE_CLIENT_EMAIL, "FIREBASE_CLIENT_EMAIL"),

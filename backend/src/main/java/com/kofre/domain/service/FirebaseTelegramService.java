@@ -88,6 +88,18 @@ public class FirebaseTelegramService {
             return future.get().getDocuments().stream()
                     .map(this::mapearEventoPendente)
                     .filter(Objects::nonNull)
+                    .sorted((a, b) -> {
+                        if (a.createdAt() == null && b.createdAt() == null) {
+                            return 0;
+                        }
+                        if (a.createdAt() == null) {
+                            return -1;
+                        }
+                        if (b.createdAt() == null) {
+                            return 1;
+                        }
+                        return a.createdAt().compareTo(b.createdAt());
+                    })
                     .toList();
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
@@ -228,6 +240,64 @@ public class FirebaseTelegramService {
             throw new RegraDeNegocioException("Atualizacao do evento Telegram no Firebase interrompida");
         } catch (ExecutionException ex) {
             throw new RegraDeNegocioException("Nao foi possivel atualizar evento Telegram no Firebase");
+        }
+    }
+
+    public void atualizarEstadoUsuarioTelegram(String appUserId, Map<String, Object> payload) {
+        Firestore firestore = obterFirestore();
+        try {
+            Map<String, Object> conteudo = new HashMap<>(payload);
+            conteudo.put("atualizadoEm", Timestamp.now());
+
+            firestore.collection("telegram_users")
+                    .document(appUserId)
+                    .set(conteudo, SetOptions.merge())
+                    .get();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new RegraDeNegocioException("Atualizacao do estado Telegram no Firebase interrompida");
+        } catch (ExecutionException ex) {
+            String causa = ex.getCause() != null ? ex.getCause().getMessage() : ex.getMessage();
+            throw new RegraDeNegocioException("Nao foi possivel atualizar estado Telegram no Firebase: " + causa);
+        }
+    }
+
+    public void atualizarResumoFinanceiroTelegram(String appUserId, Map<String, Object> payload) {
+        Firestore firestore = obterFirestore();
+        try {
+            Map<String, Object> conteudo = new HashMap<>();
+            conteudo.put("financialSnapshot", payload);
+            conteudo.put("atualizadoEm", Timestamp.now());
+
+            firestore.collection("telegram_users")
+                    .document(appUserId)
+                    .set(conteudo, SetOptions.merge())
+                    .get();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new RegraDeNegocioException("Atualizacao do resumo financeiro Telegram no Firebase interrompida");
+        } catch (ExecutionException ex) {
+            String causa = ex.getCause() != null ? ex.getCause().getMessage() : ex.getMessage();
+            throw new RegraDeNegocioException("Nao foi possivel atualizar resumo financeiro Telegram no Firebase: " + causa);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> buscarUsuarioTelegram(String appUserId) {
+        Firestore firestore = obterFirestore();
+        try {
+            DocumentSnapshot snapshot = firestore.collection("telegram_users").document(appUserId).get().get();
+            if (!snapshot.exists() || snapshot.getData() == null) {
+                return Map.of();
+            }
+
+            return (Map<String, Object>) snapshot.getData();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new RegraDeNegocioException("Leitura do estado Telegram no Firebase interrompida");
+        } catch (ExecutionException ex) {
+            String causa = ex.getCause() != null ? ex.getCause().getMessage() : ex.getMessage();
+            throw new RegraDeNegocioException("Nao foi possivel consultar estado Telegram no Firebase: " + causa);
         }
     }
 

@@ -40,13 +40,18 @@ public class TelegramService {
 
     @Transactional
     public TelegramConnectTokenResponse gerarTokenDeConexao(UUID usuarioId) {
+        return gerarTokenDeConexao(usuarioId, false);
+    }
+
+    @Transactional
+    public TelegramConnectTokenResponse gerarTokenDeConexao(UUID usuarioId, boolean forcarNovoToken) {
         validarIntegracaoHabilitada();
 
         Usuario usuario = buscarUsuario(usuarioId);
         Optional<TelegramConnectionToken> tokenExistente = buscarTokenConexaoAtivo(usuarioId);
         if (tokenExistente.isPresent()) {
             TelegramConnectionToken connectionToken = tokenExistente.get();
-            if (connectionToken.getTokenValor() != null && !connectionToken.getTokenValor().isBlank()) {
+            if (!forcarNovoToken && connectionToken.getTokenValor() != null && !connectionToken.getTokenValor().isBlank()) {
                 return montarRespostaToken(connectionToken.getTokenValor(), connectionToken.getExpiraEm());
             }
 

@@ -49,6 +49,15 @@ const cores = [
   "var(--color-primary)",
 ]
 
+function obterDataLocal(dataIso: string) {
+  const [ano, mes, dia] = dataIso.split("-").map(Number)
+  return new Date(ano ?? 0, (mes ?? 1) - 1, dia ?? 1)
+}
+
+function obterNomeMesAtual() {
+  return new Intl.DateTimeFormat("pt-BR", { month: "long" }).format(new Date())
+}
+
 export function PaginaDashboard() {
   const contasQuery = useQuery({
     queryKey: ["contas"],
@@ -66,11 +75,19 @@ export function PaginaDashboard() {
   })
   const { metas, orcamentos, saude, serieMensal, gastosPorCategoria } = dadosIniciais
   const transacoes = transacoesQuery.data ?? dadosIniciais.transacoes
+  const agora = new Date()
+  const mesAtual = agora.getMonth()
+  const anoAtual = agora.getFullYear()
+  const transacoesDoMes = transacoes.filter((item) => {
+    const data = obterDataLocal(item.data)
+    return data.getMonth() === mesAtual && data.getFullYear() === anoAtual
+  })
+  const nomeMesAtual = obterNomeMesAtual()
 
-  const receitas = transacoes
+  const receitas = transacoesDoMes
     .filter((item) => item.tipo === "receita")
     .reduce((total, item) => total + item.valor, 0)
-  const despesas = transacoes
+  const despesas = transacoesDoMes
     .filter((item) => item.tipo === "despesa")
     .reduce((total, item) => total + item.valor, 0)
   const saldo = receitas - despesas
@@ -94,7 +111,7 @@ export function PaginaDashboard() {
         <CardMetrica
           titulo="Receitas do mes"
           valor={formatarMoeda(receitas)}
-          apoio="Entradas consolidadas em abril"
+          apoio={`Entradas consolidadas em ${nomeMesAtual}`}
           tendencia={formatarPercentual(12.4)}
           icone={<IconArrowUpRight className="size-4" />}
         />

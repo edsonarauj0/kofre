@@ -119,7 +119,7 @@ export function PaginaConta() {
 
             <div className="flex flex-wrap gap-3">
               <Button
-                onClick={() => void gerarTokenMutation.mutateAsync()}
+                onClick={() => void gerarTokenMutation.mutateAsync(false)}
                 disabled={gerarTokenMutation.isPending}
               >
                 <IconPlugConnected />
@@ -129,6 +129,15 @@ export function PaginaConta() {
                     ? "Reutilizar token atual"
                     : "Gerar codigo de conexao"}
               </Button>
+              {tokenAtual ? (
+                <Button
+                  variant="outline"
+                  onClick={() => void gerarTokenMutation.mutateAsync(true)}
+                  disabled={gerarTokenMutation.isPending}
+                >
+                  Gerar novo token
+                </Button>
+              ) : null}
               <Button
                 variant="outline"
                 onClick={() => void desvincularMutation.mutateAsync()}

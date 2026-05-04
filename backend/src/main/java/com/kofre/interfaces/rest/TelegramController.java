@@ -8,6 +8,7 @@ import com.kofre.application.dto.TelegramDtos.TelegramLinkStatusResponse;
 import com.kofre.application.dto.TelegramDtos.TelegramSendRequest;
 import com.kofre.domain.service.FirebaseTelegramService;
 import com.kofre.domain.service.TelegramEventProcessorService;
+import com.kofre.domain.service.TelegramFinancialSnapshotService;
 import com.kofre.domain.service.TelegramGatewayService;
 import com.kofre.domain.service.TelegramService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -35,11 +36,14 @@ public class TelegramController extends BaseController {
     private final FirebaseTelegramService firebaseTelegramService;
     private final TelegramGatewayService telegramGatewayService;
     private final TelegramEventProcessorService telegramEventProcessorService;
+    private final TelegramFinancialSnapshotService telegramFinancialSnapshotService;
 
     @PostMapping("/connect-token")
     @Operation(summary = "Gerar token temporario para conectar o Telegram")
-    public TelegramConnectTokenResponse gerarToken(Authentication authentication) {
-        return telegramService.gerarTokenDeConexao(obterUsuarioId(authentication));
+    public TelegramConnectTokenResponse gerarToken(
+            Authentication authentication,
+            @RequestParam(defaultValue = "false") boolean forceNew) {
+        return telegramService.gerarTokenDeConexao(obterUsuarioId(authentication), forceNew);
     }
 
     @GetMapping("/status")
@@ -88,5 +92,12 @@ public class TelegramController extends BaseController {
 
         obterUsuarioId(authentication);
         return telegramEventProcessorService.processarEventosPendentes(limit);
+    }
+
+    @PostMapping("/sync-summary")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    @Operation(summary = "Sincronizar resumo financeiro Telegram no Firebase")
+    public void sincronizarResumo(Authentication authentication) {
+        telegramFinancialSnapshotService.sincronizarUsuario(obterUsuarioId(authentication));
     }
 }

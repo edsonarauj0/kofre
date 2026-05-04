@@ -4,7 +4,7 @@ import { FieldValue, Timestamp } from "firebase-admin/firestore";
 
 import { firestore } from "./firebase.js";
 import { config } from "./config.js";
-import type { FirebaseTelegramConnectToken, KofreBridgeContext } from "./types.js";
+import type { FirebaseTelegramConnectToken, KofreBridgeContext, TelegramFinancialSnapshot } from "./types.js";
 
 type MessageDirection = "incoming" | "outgoing";
 
@@ -63,6 +63,32 @@ export async function salvarLinkTelegram(contexto: KofreBridgeContext) {
   }, { merge: true });
 }
 
+async function sincronizarVinculoNoBackend(token: string, telegramChatId: string, telegramUserId: string) {
+  if (!config.kofreBackendUrl || !config.kofreInternalSecret) {
+    return null;
+  }
+
+  const resposta = await fetch(`${config.kofreBackendUrl}/api/v1/telegram/bridge/connect`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Kofre-Internal-Secret": config.kofreInternalSecret
+    },
+    body: JSON.stringify({
+      token,
+      telegramChatId,
+      telegramUserId
+    })
+  });
+
+  if (!resposta.ok) {
+    const corpo = await resposta.text();
+    throw new Error(`Falha ao sincronizar vinculo no backend local: ${resposta.status} ${corpo}`);
+  }
+
+  return await resposta.json() as KofreBridgeContext;
+}
+
 export async function consumirTokenConexao(
   token: string,
   telegramChatId: string,
@@ -108,8 +134,11 @@ export async function consumirTokenConexao(
     sessaoExpiraEm
   };
 
-  await salvarLinkTelegram(contexto);
-  return contexto;
+  const contextoBackend = await sincronizarVinculoNoBackend(token, telegramChatId, telegramUserId).catch(() => null);
+  const contextoFinal = contextoBackend ?? contexto;
+
+  await salvarLinkTelegram(contextoFinal);
+  return contextoFinal;
 }
 
 export async function buscarContextoTelegram(
@@ -246,6 +275,20 @@ export async function listarMensagensRecentes(appUserId: string, limite = 8): Pr
 export async function buscarUsuarioTelegram(appUserId: string) {
   const snapshot = await firestore.collection("telegram_users").doc(appUserId).get();
   return snapshot.exists ? snapshot.data() : null;
+}
+
+export async function buscarResumoFinanceiroTelegram(appUserId: string): Promise<TelegramFinancialSnapshot | null> {
+  const snapshot = await firestore.collection("telegram_users").doc(appUserId).get();
+  if (!snapshot.exists) {
+    return null;
+  }
+
+  const data = snapshot.data() as Record<string, unknown> | undefined;
+  if (!data?.financialSnapshot || typeof data.financialSnapshot !== "object") {
+    return null;
+  }
+
+  return data.financialSnapshot as TelegramFinancialSnapshot;
 }
 
 export async function registrarStatusSessao(contexto: KofreBridgeContext) {

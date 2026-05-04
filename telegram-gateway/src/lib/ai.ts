@@ -20,11 +20,33 @@ export interface IntencaoTransacao {
   observacao: string | null
 }
 
+export interface ConsultaTelegram {
+  metric: "balance" | "summary" | "expense_total" | "income_total" | null
+  scope: "day" | "month" | "category" | "custom" | null
+  dataInicio: string | null
+  dataFim: string | null
+  categoriaSugerida: string | null
+  tipo: "RECEITA" | "DESPESA" | null
+  descricao: string | null
+}
+
 export interface ResultadoProcessamentoAi {
   assistantReply: string
-  intentType: "create_transaction" | "question" | "unknown"
+  intentType: "create_transaction" | "update_transaction" | "delete_transaction" | "query_balance" | "question" | "unknown"
   needsReview: boolean
   transaction: IntencaoTransacao | null
+  query: ConsultaTelegram | null
+}
+
+function obterDataHojeSaoPaulo() {
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  });
+
+  return formatter.format(new Date());
 }
 
 function montarPrompt(input: GerarRespostaAiInput) {
@@ -32,6 +54,7 @@ function montarPrompt(input: GerarRespostaAiInput) {
     .slice(-8)
     .map((item) => `${item.direction === "incoming" ? "Usuario" : "Kofre"}: ${item.text}`)
     .join("\n");
+  const hoje = obterDataHojeSaoPaulo();
 
   return [
     "Voce e o assistente do Kofre no Telegram.",
@@ -41,14 +64,26 @@ function montarPrompt(input: GerarRespostaAiInput) {
     "Se o usuario descrever uma transacao, extraia os campos estruturados.",
     "Se faltar informacao importante, marque needsReview=true e faca no maximo uma pergunta curta em assistantReply.",
     "Use intentType=create_transaction quando o usuario quiser registrar receita ou despesa.",
+    "Use intentType=update_transaction quando o usuario estiver corrigindo uma transacao recente com frases como 'corrigindo', 'na verdade', 'foi 47', 'altera para 47'.",
+    "Use intentType=delete_transaction quando o usuario quiser apagar, excluir, remover ou cancelar uma transacao ja registrada.",
+    "Use intentType=query_balance quando o usuario quiser consultar saldo, resumo, quanto gastou, quanto recebeu ou total por categoria/periodo.",
     "Use tipo=DESPESA para gastos e tipo=RECEITA para entradas.",
     "Use categoriaSugerida curta, como Uber, Transporte, Alimentacao, Mercado, Salario.",
     "Se parcelas nao forem citadas, use 1.",
+    `Considere que a data de hoje e ${hoje}.`,
+    "Se o usuario disser 'hoje', use exatamente a data de hoje.",
+    "Se o usuario disser 'ontem', use a data anterior a hoje.",
+    "Se o usuario nao informar data, use null em dataLancamento.",
     "Use dataLancamento em formato YYYY-MM-DD quando a data puder ser inferida com seguranca; caso contrario null.",
-    "Se nao for uma mensagem de transacao, use transaction=null.",
+    "Para update_transaction e delete_transaction, preencha transaction com os filtros conhecidos mesmo que alguns campos fiquem null.",
+    "Para query_balance, use transaction=null e preencha query.",
+    "Em query.metric, use balance para saldo atual das contas, summary para resumo de entradas/saidas/saldo liquido em periodo, expense_total para total de despesas e income_total para total de receitas.",
+    "Em query.scope, use day, month, category ou custom.",
+    "Se o usuario citar categoria, loja, local ou descricao em uma consulta, preencha query.categoriaSugerida ou query.descricao quando fizer sentido.",
+    "Se nao for uma mensagem de transacao nem consulta financeira, use transaction=null e query=null.",
     "Responda somente com JSON valido, sem markdown.",
     "Mantenha assistantReply curta, com no maximo 160 caracteres.",
-    "Formato esperado: {\"assistantReply\":\"...\",\"intentType\":\"create_transaction|question|unknown\",\"needsReview\":true|false,\"transaction\":{\"tipo\":\"RECEITA|DESPESA|null\",\"descricao\":\"...\",\"valor\":0,\"moeda\":\"BRL\",\"categoriaSugerida\":\"...\",\"parcelas\":1,\"dataLancamento\":\"YYYY-MM-DD|null\",\"observacao\":\"...\"}|null}",
+    "Formato esperado: {\"assistantReply\":\"...\",\"intentType\":\"create_transaction|update_transaction|delete_transaction|query_balance|question|unknown\",\"needsReview\":true|false,\"transaction\":{\"tipo\":\"RECEITA|DESPESA|null\",\"descricao\":\"...\",\"valor\":0,\"moeda\":\"BRL\",\"categoriaSugerida\":\"...\",\"parcelas\":1,\"dataLancamento\":\"YYYY-MM-DD|null\",\"observacao\":\"...\"}|null,\"query\":{\"metric\":\"balance|summary|expense_total|income_total|null\",\"scope\":\"day|month|category|custom|null\",\"dataInicio\":\"YYYY-MM-DD|null\",\"dataFim\":\"YYYY-MM-DD|null\",\"categoriaSugerida\":\"...\",\"tipo\":\"RECEITA|DESPESA|null\",\"descricao\":\"...\"}|null}",
     input.appUserNome ? `Nome do usuario no Kofre: ${input.appUserNome}.` : "",
     historico ? `Historico recente:\n${historico}` : "",
     `Mensagem atual do usuario: ${input.mensagemAtual}`,
@@ -105,6 +140,9 @@ function sanitizarResultado(resultado: Partial<ResultadoProcessamentoAi> | null)
   }
 
   const intentType = resultado.intentType === "create_transaction"
+    || resultado.intentType === "update_transaction"
+    || resultado.intentType === "delete_transaction"
+    || resultado.intentType === "query_balance"
     || resultado.intentType === "question"
     || resultado.intentType === "unknown"
     ? resultado.intentType
@@ -135,15 +173,48 @@ function sanitizarResultado(resultado: Partial<ResultadoProcessamentoAi> | null)
       }
     : null;
 
+  const query = resultado.query
+    ? {
+        metric: resultado.query.metric === "balance"
+          || resultado.query.metric === "summary"
+          || resultado.query.metric === "expense_total"
+          || resultado.query.metric === "income_total"
+          ? resultado.query.metric
+          : null,
+        scope: resultado.query.scope === "day"
+          || resultado.query.scope === "month"
+          || resultado.query.scope === "category"
+          || resultado.query.scope === "custom"
+          ? resultado.query.scope
+          : null,
+        dataInicio: typeof resultado.query.dataInicio === "string"
+          ? resultado.query.dataInicio
+          : null,
+        dataFim: typeof resultado.query.dataFim === "string"
+          ? resultado.query.dataFim
+          : null,
+        categoriaSugerida: typeof resultado.query.categoriaSugerida === "string"
+          ? resultado.query.categoriaSugerida
+          : null,
+        tipo: resultado.query.tipo === "RECEITA" || resultado.query.tipo === "DESPESA"
+          ? resultado.query.tipo
+          : null,
+        descricao: typeof resultado.query.descricao === "string"
+          ? resultado.query.descricao
+          : null
+      }
+    : null;
+
   return {
     assistantReply: resultado.assistantReply.trim(),
     intentType,
     needsReview: Boolean(resultado.needsReview),
-    transaction
+    transaction,
+    query
   };
 }
 
-async function chamarGemini(model: string, prompt: string) {
+async function chamarGemini(model: string, prompt: string, jsonMode = true) {
   const resposta = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${config.geminiApiKey}`,
     {
@@ -165,7 +236,7 @@ async function chamarGemini(model: string, prompt: string) {
         generationConfig: {
           temperature: 0.2,
           maxOutputTokens: 512,
-          responseMimeType: "application/json"
+          ...(jsonMode ? { responseMimeType: "application/json" } : {})
         }
       })
     }
@@ -192,11 +263,15 @@ export async function processarMensagemComAi(input: GerarRespostaAiInput) {
 
   let ultimoErro: Error | null = null;
   let texto: string | null = null;
+  const promptFallback = `${prompt}\n\nIMPORTANTE: devolva um unico JSON valido em uma linha, sem markdown e sem texto antes ou depois do objeto.`;
 
   for (const model of modelos) {
     for (let tentativa = 1; tentativa <= Math.max(1, config.geminiRetryAttempts); tentativa++) {
       try {
-        texto = await chamarGemini(model, prompt);
+        texto = await chamarGemini(model, prompt, true);
+        if (!texto) {
+          texto = await chamarGemini(model, promptFallback, false);
+        }
         if (texto) {
           break;
         }

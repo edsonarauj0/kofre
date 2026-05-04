@@ -25,6 +25,7 @@ public class TransacaoService {
     private final ContaRepository contaRepository;
     private final CategoriaRepository categoriaRepository;
     private final UsuarioRepository usuarioRepository;
+    private final TelegramFinancialSnapshotService telegramFinancialSnapshotService;
 
     public List<Transacao> listar(UUID usuarioId) {
         return transacaoRepository.findByUsuarioIdAndExcluidoFalseOrderByDataLancamentoDesc(usuarioId);
@@ -52,7 +53,56 @@ public class TransacaoService {
         atualizarSaldoConta(conta, request.valor(), request.tipo().name());
         contaRepository.save(conta);
 
-        return transacaoRepository.save(transacao);
+        Transacao salva = transacaoRepository.save(transacao);
+        telegramFinancialSnapshotService.sincronizarUsuario(usuarioId);
+        return salva;
+    }
+
+    @Transactional
+    public Transacao atualizar(UUID usuarioId, UUID transacaoId, TransacaoRequest request) {
+        Transacao transacao = transacaoRepository.findByIdAndUsuarioIdAndExcluidoFalse(transacaoId, usuarioId)
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Transação não encontrada"));
+
+        Conta contaAnterior = transacao.getConta();
+        Categoria categoria = categoriaRepository.findByIdAndUsuarioIdAndExcluidoFalse(UUID.fromString(request.categoriaId()), usuarioId)
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Categoria não encontrada"));
+        Conta contaAtualizada = contaRepository.findByIdAndUsuarioIdAndExcluidoFalse(UUID.fromString(request.contaId()), usuarioId)
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Conta não encontrada"));
+
+        reverterSaldoConta(contaAnterior, transacao.getValor(), transacao.getTipo().name());
+
+        transacao.setDescricao(request.descricao());
+        transacao.setTipo(request.tipo());
+        transacao.setValor(request.valor());
+        transacao.setDataLancamento(request.dataLancamento());
+        transacao.setObservacao(request.observacao());
+        transacao.setConta(contaAtualizada);
+        transacao.setCategoria(categoria);
+
+        atualizarSaldoConta(contaAtualizada, request.valor(), request.tipo().name());
+
+        contaRepository.save(contaAnterior);
+        if (!contaAnterior.getId().equals(contaAtualizada.getId())) {
+            contaRepository.save(contaAtualizada);
+        }
+
+        Transacao salva = transacaoRepository.save(transacao);
+        telegramFinancialSnapshotService.sincronizarUsuario(usuarioId);
+        return salva;
+    }
+
+    @Transactional
+    public void excluir(UUID usuarioId, UUID transacaoId) {
+        Transacao transacao = transacaoRepository.findByIdAndUsuarioIdAndExcluidoFalse(transacaoId, usuarioId)
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Transação não encontrada"));
+
+        Conta conta = transacao.getConta();
+        reverterSaldoConta(conta, transacao.getValor(), transacao.getTipo().name());
+        contaRepository.save(conta);
+
+        transacao.setExcluido(true);
+        transacaoRepository.save(transacao);
+        telegramFinancialSnapshotService.sincronizarUsuario(usuarioId);
     }
 
     private void atualizarSaldoConta(Conta conta, BigDecimal valor, String tipo) {
@@ -62,5 +112,14 @@ public class TransacaoService {
         }
 
         conta.setSaldoAtual(conta.getSaldoAtual().subtract(valor));
+    }
+
+    private void reverterSaldoConta(Conta conta, BigDecimal valor, String tipo) {
+        if ("RECEITA".equals(tipo)) {
+            conta.setSaldoAtual(conta.getSaldoAtual().subtract(valor));
+            return;
+        }
+
+        conta.setSaldoAtual(conta.getSaldoAtual().add(valor));
     }
 }

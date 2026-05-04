@@ -16,9 +16,9 @@ export interface TelegramLinkStatusResponse {
   tokenConexao: TelegramConnectTokenResponse | null
 }
 
-export async function gerarTokenTelegramApi() {
+export async function gerarTokenTelegramApi(forceNew = false) {
   const { data } = await http.post<TelegramConnectTokenResponse>(
-    "/telegram/connect-token"
+    `/telegram/connect-token${forceNew ? "?forceNew=true" : ""}`
   )
   return data
 }

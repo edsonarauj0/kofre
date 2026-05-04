@@ -9,4 +9,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface TransacaoRepository extends JpaRepository<Transacao, UUID> {
     List<Transacao> findByUsuarioIdAndExcluidoFalseOrderByDataLancamentoDesc(UUID usuarioId);
     Optional<Transacao> findByIdAndUsuarioIdAndExcluidoFalse(UUID id, UUID usuarioId);
+    List<Transacao> findByIdInAndUsuarioIdAndExcluidoFalse(List<UUID> ids, UUID usuarioId);
 }

@@ -44,3 +44,27 @@ export interface TelegramSendPayload {
   text: string
   metadata?: Record<string, unknown>
 }
+
+export interface TelegramCategorySnapshot {
+  name: string
+  incomeTotal: number
+  expenseTotal: number
+  net: number
+  transactionCount: number
+}
+
+export interface TelegramPeriodSnapshot {
+  reference: string
+  incomeTotal: number
+  expenseTotal: number
+  net: number
+  transactionCount: number
+  categories: TelegramCategorySnapshot[]
+}
+
+export interface TelegramFinancialSnapshot {
+  currentBalance: number
+  today?: TelegramPeriodSnapshot | null
+  month?: TelegramPeriodSnapshot | null
+  updatedAt?: string | null
+}
