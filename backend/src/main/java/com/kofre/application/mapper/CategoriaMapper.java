@@ -9,5 +9,7 @@ import org.mapstruct.Mapping;
 public interface CategoriaMapper {
 
     @Mapping(target = "id", expression = "java(categoria.getId().toString())")
+    @Mapping(target = "tipo", expression = "java(categoria.getTipo() != null ? categoria.getTipo().name() : null)")
+    @Mapping(target = "tipoDespesa", expression = "java(categoria.getTipoDespesa() != null ? categoria.getTipoDespesa().name() : null)")
     CategoriaDtos.CategoriaResponse toResponse(Categoria categoria);
 }

@@ -13,6 +13,7 @@ import { PaginaMetas } from "@/features/metas/pages/pagina-metas"
 import { PaginaOrcamentos } from "@/features/orcamentos/pages/pagina-orcamentos"
 import { PaginaTransacoes } from "@/features/transacoes/pages/pagina-transacoes"
 import { PaginaConta } from "@/features/conta/pages/pagina-conta"
+import { PaginaCategoria } from "@/features/categoria/pagina-categoria"
 
 function RotaProtegida() {
   const { autenticado, carregando } = useAuth()
@@ -102,6 +103,10 @@ export const router = createBrowserRouter([
           {
             path: "conta",
             element: <PaginaConta />,
+          },
+          {
+            path: "categorias",
+            element: <PaginaCategoria />,
           }
         ],
       },

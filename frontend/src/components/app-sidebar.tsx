@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/sidebar"
 import { useAuth } from "@/app/auth"
 import { dadosIniciais } from "@/shared/lib/dados-mock"
+import { NavPlanejamento } from "./nav-planejamento"
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { pathname } = useLocation()
@@ -116,6 +117,13 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         icon: <IconTargetArrow />,
       },
     ],
+    planejamento: [
+      {
+        name: "Categorias",
+        url: "/categorias",
+        icon: <IconFlag3 />,
+      }
+    ]
   }
 
   return (
@@ -125,6 +133,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       </SidebarHeader>
       <SidebarContent>
         <NavMain items={data.navMain} />
+        <NavPlanejamento planejamento={data.planejamento} />
         <NavProjects projects={data.projects} />
       </SidebarContent>
       <SidebarFooter>

@@ -9,4 +9,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface CategoriaRepository extends JpaRepository<Categoria, UUID> {
     List<Categoria> findByUsuarioIdAndExcluidoFalseOrderByNomeAsc(UUID usuarioId);
     Optional<Categoria> findByIdAndUsuarioIdAndExcluidoFalse(UUID id, UUID usuarioId);
+    List<Categoria> findByUsuarioIdAndGrupoAndExcluidoFalseOrderByNomeAsc(UUID usuarioId, String grupo);
 }

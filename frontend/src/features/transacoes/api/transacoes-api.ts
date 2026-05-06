@@ -6,6 +6,10 @@ export interface CategoriaApi {
   nome: string
   cor: string
   icone: string
+  tipo: "DESPESA" | "RECEITA" | "TRANSFERENCIA" | "INVESTIMENTO"
+  grupo: string
+  ocultarRelatorios: boolean
+  tipoDespesa: "FIXA" | "VARIAVEL" | null
 }
 
 interface TransacaoResponseApi {
@@ -23,6 +27,10 @@ interface CriarCategoriaRequest {
   nome: string
   cor: string
   icone: string
+  tipo?: CategoriaApi["tipo"]
+  grupo?: string
+  ocultarRelatorios?: boolean
+  tipoDespesa?: Exclude<CategoriaApi["tipoDespesa"], null>
 }
 
 interface CriarTransacaoRequest {
@@ -65,6 +73,38 @@ export async function listarCategoriasApi() {
 export async function criarCategoriaApi(payload: CriarCategoriaRequest) {
   const { data } = await http.post<CategoriaApi>("/categorias", payload)
   return data
+}
+
+export async function atualizarCategoriaApi(categoriaId: string, payload: CriarCategoriaRequest) {
+  const { data } = await http.put<CategoriaApi>(`/categorias/${categoriaId}`, payload)
+  return data
+}
+
+export async function excluirCategoriaApi(categoriaId: string) {
+  await http.delete(`/categorias/${categoriaId}`)
+}
+
+export async function renomearGrupoCategoriaApi(grupoAtual: string, grupo: string) {
+  const { data } = await http.put<CategoriaApi[]>(
+    `/categorias/grupos/${encodeURIComponent(grupoAtual)}`,
+    { grupo }
+  )
+  return data
+}
+
+export async function atualizarVisibilidadeGrupoCategoriaApi(
+  grupoAtual: string,
+  ocultarRelatorios: boolean
+) {
+  const { data } = await http.patch<CategoriaApi[]>(
+    `/categorias/grupos/${encodeURIComponent(grupoAtual)}/ocultar-relatorios`,
+    { ocultarRelatorios }
+  )
+  return data
+}
+
+export async function excluirGrupoCategoriaApi(grupoAtual: string) {
+  await http.delete(`/categorias/grupos/${encodeURIComponent(grupoAtual)}`)
 }
 
 export async function listarTransacoesApi(
