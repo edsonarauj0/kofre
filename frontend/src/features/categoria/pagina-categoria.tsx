@@ -164,17 +164,6 @@ const mapaIconesCategoria = {
   internet: IconDeviceLaptop,
 } as const
 
-const opcoesIconeCategoria = [
-  { valor: "tag", rotulo: "Tag", icone: IconTag },
-  { valor: "shopping-cart", rotulo: "Compras", icone: IconShoppingCart },
-  { valor: "wallet", rotulo: "Carteira", icone: IconWallet },
-  { valor: "car", rotulo: "Transporte", icone: IconCar },
-  { valor: "home", rotulo: "Casa", icone: IconHome },
-  { valor: "laptop", rotulo: "Digital", icone: IconDeviceLaptop },
-  { valor: "coin", rotulo: "Dinheiro", icone: IconCoin },
-  { valor: "sparkles", rotulo: "Lifestyle", icone: IconSparkles },
-] as const
-
 const opcoesEmojiCategoria = [
   { valor: "🏷️", rotulo: "Tag" },
   { valor: "🛒", rotulo: "Compras" },
@@ -514,10 +503,10 @@ export function PaginaCategoria() {
 
   const renderEditorCategoria = () => (
     <div className="flex-1 space-y-6 overflow-y-auto px-6 pb-6">
-      <section className="rounded-[2rem] border border-border/70 bg-linear-to-br from-background via-background to-muted/25 p-5 shadow-sm">
+      <section className="rounded-4xl border border-border/70 bg-linear-to-br from-background via-background to-muted/25 p-5 shadow-sm">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
           <div
-            className="flex size-28 shrink-0 items-center justify-center rounded-[2rem] border border-white/80 text-5xl shadow-inner"
+            className="flex size-28 shrink-0 items-center justify-center rounded-4xl border border-white/80 text-5xl shadow-inner"
             style={{
               background: `linear-gradient(135deg, ${corComFallback(formularioCategoria.cor)}20, #ffffff)`,
             }}
@@ -576,14 +565,15 @@ export function PaginaCategoria() {
                         </div>
                         <div className="grid grid-cols-6 gap-2">
                           {opcoesEmojiCategoria.map((emoji) => (
-                            <button
+                            <Button
                               key={emoji.valor}
-                              className={`flex h-11 items-center justify-center rounded-xl border text-lg transition ${
+                              className={`h-11 rounded-xl border p-0 text-lg transition ${
                                 formularioCategoria.icone === emoji.valor
                                   ? "border-primary/45 bg-primary/7 shadow-sm"
                                   : "border-border/70 bg-background hover:border-primary/25 hover:bg-muted/30"
                               }`}
                               type="button"
+                              variant="outline"
                               onClick={() =>
                                 setFormularioCategoria((atual) => ({
                                   ...atual,
@@ -592,7 +582,7 @@ export function PaginaCategoria() {
                               }
                             >
                               <span aria-label={emoji.rotulo}>{emoji.valor}</span>
-                            </button>
+                            </Button>
                           ))}
                         </div>
                       </div>
@@ -609,14 +599,15 @@ export function PaginaCategoria() {
         <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
           Tipo
         </p>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2">
           {(["DESPESA", "RECEITA", "TRANSFERENCIA", "INVESTIMENTO"] as const).map((tipo) => (
-            <button
+            <Button
               key={tipo}
-              className={`flex min-h-[4.75rem] items-center justify-center rounded-[1.4rem] border px-5 py-3.5 text-center text-sm font-medium leading-tight transition ${
+              className={`p-4 border transition ${
                 classesBotaoTipo(formularioCategoria.tipo === tipo)
               }`}
               type="button"
+              variant="outline"
               onClick={() =>
                 setFormularioCategoria((atual) => ({
                   ...atual,
@@ -632,7 +623,7 @@ export function PaginaCategoria() {
                   : tipo === "TRANSFERENCIA"
                     ? "Transferencia"
                     : "Investimento"}
-            </button>
+            </Button>
           ))}
         </div>
       </section>
@@ -644,25 +635,23 @@ export function PaginaCategoria() {
           </p>
           <div className="grid grid-cols-2 gap-3">
             {(["FIXA", "VARIAVEL"] as const).map((tipoDespesa) => (
-              <button
+              <Button
                 key={tipoDespesa}
-                className={`rounded-[1.6rem] border px-5 py-5 text-left transition ${
+                className={`h-auto rounded-3xl border px-5 py-5 text-left transition ${
                   formularioCategoria.tipoDespesa === tipoDespesa
                     ? "border-primary/50 bg-primary/6 shadow-sm"
                     : "border-border/70 bg-background hover:border-primary/30 hover:bg-muted/20"
                 }`}
                 type="button"
+                variant="outline"
                 onClick={() =>
                   setFormularioCategoria((atual) => ({ ...atual, tipoDespesa }))
                 }
               >
-                <p className="text-[2rem] font-semibold tracking-tight">
-                  {tipoDespesa === "FIXA" ? "Fixa" : "Variavel"}
-                </p>
                 <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
                   {tipoDespesa === "FIXA" ? "Valor recorrente" : "Valor muda"}
                 </p>
-              </button>
+              </Button>
             ))}
           </div>
         </section>
@@ -672,7 +661,7 @@ export function PaginaCategoria() {
         <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
           Aparencia
         </p>
-        <div className="rounded-[1.75rem] border border-border/70 bg-muted/15 p-3">
+        <div className="rounded-4xl border border-border/70 bg-muted/15 p-3">
           <div className="flex items-center gap-3 rounded-2xl bg-background px-3 py-3">
             <input
               aria-label="Selecionar cor"
@@ -698,7 +687,7 @@ export function PaginaCategoria() {
         </div>
       </section>
 
-      <section className="rounded-[1.75rem] border border-border/70 bg-muted/15 p-4">
+      <section className="rounded-4xl border border-border/70 bg-muted/15 p-4">
         <div className="flex items-start justify-between gap-4 rounded-2xl bg-background px-4 py-4">
           <div className="space-y-1">
             <p className="text-sm font-semibold">Ocultar dos relatorios</p>
@@ -817,7 +806,7 @@ export function PaginaCategoria() {
             <SheetDescription>Ajuste o nome e a visibilidade do grupo.</SheetDescription>
           </SheetHeader>
           <div className="flex-1 space-y-6 px-6 py-6">
-            <div className="rounded-[1.75rem] border border-border/70 bg-muted/15 p-4">
+            <div className="rounded-4xl border border-border/70 bg-muted/15 p-4">
             <div className="space-y-2 rounded-2xl bg-background p-4">
               <label className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
                 Nome do grupo
@@ -840,7 +829,7 @@ export function PaginaCategoria() {
             </div>
             </div>
 
-            <div className="rounded-[1.75rem] border border-border/70 bg-muted/15 p-4">
+            <div className="rounded-4xl border border-border/70 bg-muted/15 p-4">
               <div className="flex items-start justify-between gap-4 rounded-2xl bg-background px-4 py-4">
               <div className="space-y-1">
                 <p className="text-sm font-semibold">Ocultar dos relatorios</p>
@@ -908,9 +897,9 @@ export function PaginaCategoria() {
         <Card className="rounded-2xl border-destructive/25">
           <CardContent className="flex items-center justify-between gap-3 p-4 text-sm text-destructive">
             <span>{mensagemErro}</span>
-            <button onClick={() => setMensagemErro(null)} type="button">
+            <Button onClick={() => setMensagemErro(null)} size="icon" type="button" variant="ghost">
               <IconX className="size-4" />
-            </button>
+            </Button>
           </CardContent>
         </Card>
       ) : null}
@@ -991,14 +980,15 @@ export function PaginaCategoria() {
               total: totaisPorTipo.INVESTIMENTO,
             },
           ].map((filtro) => (
-            <button
+            <Button
               key={filtro.id}
-              className={`flex items-center justify-between rounded-xl px-3 py-2 text-sm transition ${
+              className={`h-auto justify-between rounded-xl px-3 py-2 text-sm transition ${
                 filtroTipo === filtro.id
                   ? "bg-foreground text-background shadow-sm"
                   : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
               }`}
               type="button"
+              variant="ghost"
               onClick={() => setFiltroTipo(filtro.id)}
             >
               <span className="flex items-center gap-2">
@@ -1006,7 +996,7 @@ export function PaginaCategoria() {
                 {filtro.label}
               </span>
               <span className="text-xs opacity-80">{filtro.total}</span>
-            </button>
+            </Button>
           ))}
         </div>
 
@@ -1015,19 +1005,20 @@ export function PaginaCategoria() {
             { id: "GRUPOS" as const, label: "Grupos", total: grupos.length },
             { id: "CATEGORIAS" as const, label: "Categorias", total: categoriasFiltradas.length },
           ].map((modo) => (
-            <button
+            <Button
               key={modo.id}
-              className={`rounded-xl px-3 py-2 text-sm transition ${
+              className={`h-auto rounded-xl px-3 py-2 text-sm transition ${
                 modoVisualizacao === modo.id
                   ? "bg-muted text-foreground shadow-sm"
                   : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
               }`}
               type="button"
+              variant="ghost"
               onClick={() => setModoVisualizacao(modo.id)}
             >
               {modo.label}
               <span className="ml-2 text-xs opacity-75">{modo.total}</span>
-            </button>
+            </Button>
           ))}
         </div>
       </div>
@@ -1079,7 +1070,10 @@ export function PaginaCategoria() {
               >
                 <div className="flex items-center justify-between gap-4 px-4 py-4">
                   <CollapsibleTrigger asChild>
-                    <button className="flex min-w-0 flex-1 items-center gap-4 text-left">
+                    <Button
+                      className="h-auto min-w-0 flex-1 justify-start gap-4 px-0 py-0 text-left"
+                      variant="ghost"
+                    >
                       <div
                         className={`flex size-12 shrink-0 items-center justify-center rounded-2xl bg-linear-to-br ${grupo.destaque} text-xl shadow-inner`}
                       >
@@ -1095,18 +1089,19 @@ export function PaginaCategoria() {
                           {grupo.descricao}
                         </p>
                       </div>
-                    </button>
+                    </Button>
                   </CollapsibleTrigger>
 
                   <div className="flex items-center gap-2">
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <button
+                        <Button
                           className="rounded-full p-2 text-muted-foreground transition hover:bg-muted hover:text-foreground"
                           type="button"
+                          variant="ghost"
                         >
                           <IconDotsVertical className="size-4" />
-                        </button>
+                        </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-56 min-w-56">
                         <DropdownMenuItem onClick={() => abrirEdicaoGrupo(grupo)}>
@@ -1135,12 +1130,13 @@ export function PaginaCategoria() {
                       </DropdownMenuContent>
                     </DropdownMenu>
                     <CollapsibleTrigger asChild>
-                      <button
+                      <Button
                         className="rounded-full p-2 text-muted-foreground transition hover:bg-muted hover:text-foreground"
                         type="button"
+                        variant="ghost"
                       >
                         <IconChevronDown className="size-4 transition group-data-[state=open]:rotate-180" />
-                      </button>
+                      </Button>
                     </CollapsibleTrigger>
                   </div>
                 </div>
@@ -1151,9 +1147,10 @@ export function PaginaCategoria() {
                       key={categoria.id}
                       className="flex items-center justify-between gap-4 border-t border-border/50 px-4 py-4 first:border-t-0"
                     >
-                      <button
-                        className="flex min-w-0 flex-1 items-center gap-4 text-left"
+                      <Button
+                        className="h-auto min-w-0 flex-1 justify-start gap-4 px-0 py-0 text-left"
                         type="button"
+                        variant="ghost"
                         onClick={() => abrirEdicao(categoria)}
                       >
                         <div
@@ -1179,17 +1176,18 @@ export function PaginaCategoria() {
                               : categoria.tipo.toLowerCase()}
                           </p>
                         </div>
-                      </button>
+                      </Button>
 
                       <div className="flex items-center gap-2">
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <button
+                            <Button
                               className="rounded-full p-2 text-muted-foreground transition hover:bg-muted hover:text-foreground"
                               type="button"
+                              variant="ghost"
                             >
                               <IconDotsVertical className="size-4" />
-                            </button>
+                            </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-56 min-w-56">
                             <DropdownMenuItem onClick={() => abrirEdicao(categoria)}>
@@ -1227,13 +1225,14 @@ export function PaginaCategoria() {
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
-                        <button
+                        <Button
                           className="rounded-full p-2 text-muted-foreground transition hover:bg-muted hover:text-foreground"
                           type="button"
+                          variant="ghost"
                           onClick={() => abrirEdicao(categoria)}
                         >
                           <IconChevronRight className="size-4" />
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   ))}
@@ -1246,9 +1245,10 @@ export function PaginaCategoria() {
             {categoriasFiltradas.map((categoria) => (
               <Card key={categoria.id} className="rounded-2xl border-border/70 shadow-none">
                 <CardContent className="flex items-center justify-between gap-3 p-4">
-                  <button
-                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                  <Button
+                    className="h-auto min-w-0 flex-1 justify-start gap-3 px-0 py-0 text-left"
                     type="button"
+                    variant="ghost"
                     onClick={() => abrirEdicao(categoria)}
                   >
                     <div
@@ -1263,7 +1263,7 @@ export function PaginaCategoria() {
                       <p className="truncate text-sm font-semibold">{categoria.nome}</p>
                       <p className="truncate text-xs text-muted-foreground">{categoria.grupo}</p>
                     </div>
-                  </button>
+                  </Button>
                   <Badge variant="outline">{categoria.tipo.toLowerCase()}</Badge>
                 </CardContent>
               </Card>
