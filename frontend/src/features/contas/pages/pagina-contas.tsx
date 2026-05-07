@@ -32,7 +32,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 
 const schemaConta = z.object({
   nome: z.string().min(2, "Informe o nome da conta"),
-  tipo: z.enum(["CORRENTE", "POUPANCA", "INVESTIMENTO", "CARTEIRA", "CRIPTO"]),
+  tipo: z.enum(["CORRENTE", "POUPANCA", "INVESTIMENTO", "CARTEIRA", "CARTAO_CREDITO", "CRIPTO"]),
   instituicao: z.string().min(2, "Informe a instituicao"),
   saldoAtual: z.string().min(1, "Informe o saldo inicial"),
 })
@@ -148,6 +148,7 @@ export function PaginaContas() {
                       <SelectItem value="POUPANCA">Poupanca</SelectItem>
                       <SelectItem value="INVESTIMENTO">Investimento</SelectItem>
                       <SelectItem value="CARTEIRA">Carteira</SelectItem>
+                      <SelectItem value="CARTAO_CREDITO">Cartao de credito</SelectItem>
                       <SelectItem value="CRIPTO">Cripto</SelectItem>
                     </SelectContent>
                   </Select>
@@ -214,7 +215,11 @@ export function PaginaContas() {
             <CardHeader>
               <div className="flex items-center justify-between">
                 <div className="rounded-md border border-border/70 p-2 text-muted-foreground">
-                  <IconBuildingBank className="size-4" />
+                  {conta.tipo === "cartao_credito" ? (
+                    <IconCreditCard className="size-4" />
+                  ) : (
+                    <IconBuildingBank className="size-4" />
+                  )}
                 </div>
                 <Badge variant="secondary">{conta.tipo}</Badge>
               </div>

@@ -15,27 +15,49 @@ export function CardMetrica({
   apoio,
   tendencia,
   icone,
+  itens,
 }: {
   titulo: string
   valor: string
   apoio: string
   tendencia?: string
   icone: ReactNode
+  itens?: { rotulo: string; valor: string }[]
 }) {
   return (
-    <Card>
+    <Card className="border-border/70">
       <CardHeader className="flex flex-row items-start justify-between space-y-0">
-        <div>
-          <CardDescription>{titulo}</CardDescription>
-          <CardTitle className="mt-2 text-2xl">{valor}</CardTitle>
+        <div className="space-y-2">
+          <CardDescription className="text-[0.72rem] uppercase tracking-[0.18em]">
+            {titulo}
+          </CardDescription>
+          <CardTitle className="text-3xl tracking-tight">{valor}</CardTitle>
+          <p className="max-w-[24ch] text-xs text-muted-foreground">{apoio}</p>
         </div>
-        <div className="rounded-md border border-border/70 p-2 text-muted-foreground">
+        <div className="border border-border/70 bg-muted/30 p-3 text-muted-foreground">
           {icone}
         </div>
       </CardHeader>
-      <CardContent className="flex items-center justify-between gap-3">
-        <span className="text-xs text-muted-foreground">{apoio}</span>
-        {tendencia ? <Badge variant="secondary">{tendencia}</Badge> : null}
+      <CardContent className="space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs text-muted-foreground">
+            Atualizado com base nos dados sincronizados
+          </span>
+          {tendencia ? <Badge variant="secondary">{tendencia}</Badge> : null}
+        </div>
+        {itens?.length ? (
+          <div className="grid gap-2 border-t border-border/60 pt-4">
+            {itens.slice(0, 2).map((item) => (
+              <div
+                key={item.rotulo}
+                className="flex items-center justify-between gap-3 text-xs"
+              >
+                <span className="text-muted-foreground">{item.rotulo}</span>
+                <span className="font-medium">{item.valor}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   )

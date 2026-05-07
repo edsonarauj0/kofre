@@ -5,5 +5,6 @@ public enum TipoConta {
     POUPANCA,
     INVESTIMENTO,
     CARTEIRA,
+    CARTAO_CREDITO,
     CRIPTO
 }

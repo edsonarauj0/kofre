@@ -4,6 +4,7 @@ export type TipoConta =
   | "poupanca"
   | "investimento"
   | "carteira"
+  | "cartao_credito"
   | "cripto"
 
 export type StatusMeta = "no-prazo" | "atencao" | "concluida"

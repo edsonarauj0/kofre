@@ -27,6 +27,10 @@ spring:
       enabled: true
   jackson:
     default-property-inclusion: non_null
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 20MB
 
 server:
   port: ${PORT:8080}
@@ -72,3 +76,8 @@ integracoes:
     bot-username: ${TELEGRAM_BOT_USERNAME:}
     event-processing-enabled: ${TELEGRAM_EVENT_PROCESSING_ENABLED:true}
     event-processing-delay-ms: ${TELEGRAM_EVENT_PROCESSING_DELAY_MS:30000}
+  gemini:
+    enabled: ${GEMINI_ENABLED:false}
+    api-key: ${GEMINI_API_KEY:}
+    model: ${GEMINI_MODEL:gemini-2.0-flash}
+    base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
