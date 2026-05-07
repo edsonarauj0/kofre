@@ -11,6 +11,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { dadosIniciais } from "@/shared/lib/dados-mock"
 import { CabecalhoPagina } from "@/shared/components/cabecalho-pagina"
 
@@ -37,19 +38,19 @@ export function PaginaConfiguracoes() {
           </CardHeader>
           <CardContent className="space-y-3">
             <div>
-              <label className="mb-1 block text-xs font-medium">Nome</label>
+              <Label className="mb-1 text-xs font-medium">Nome</Label>
               <Input defaultValue={nome ?? dadosIniciais.usuario.nome} />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium">Email</label>
+              <Label className="mb-1 text-xs font-medium">Email</Label>
               <Input defaultValue={email ?? dadosIniciais.usuario.email} />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium">Moeda</label>
+              <Label className="mb-1 text-xs font-medium">Moeda</Label>
               <Input defaultValue={dadosIniciais.usuario.moeda} />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium">Fuso horario</label>
+              <Label className="mb-1 text-xs font-medium">Fuso horario</Label>
               <Input defaultValue={dadosIniciais.usuario.fusoHorario} />
             </div>
           </CardContent>

@@ -16,6 +16,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { Progress } from "@/components/ui/progress"
 import {
   Select,
@@ -126,14 +127,14 @@ export function PaginaContas() {
             onSubmit={handleSubmit(onSubmit)}
           >
             <div className="space-y-1.5">
-              <label className="text-xs font-medium">Nome</label>
+              <Label className="text-xs font-medium">Nome</Label>
               <Input {...register("nome")} />
               {errors.nome ? (
                 <p className="text-xs text-destructive">{errors.nome.message}</p>
               ) : null}
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium">Tipo</label>
+              <Label className="text-xs font-medium">Tipo</Label>
               <Controller
                 control={control}
                 name="tipo"
@@ -157,7 +158,7 @@ export function PaginaContas() {
               ) : null}
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium">Instituicao</label>
+              <Label className="text-xs font-medium">Instituicao</Label>
               <Input {...register("instituicao")} />
               {errors.instituicao ? (
                 <p className="text-xs text-destructive">
@@ -166,7 +167,7 @@ export function PaginaContas() {
               ) : null}
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium">Saldo inicial</label>
+              <Label className="text-xs font-medium">Saldo inicial</Label>
               <Input type="number" step="0.01" {...register("saldoAtual")} />
               {errors.saldoAtual ? (
                 <p className="text-xs text-destructive">
@@ -212,7 +213,7 @@ export function PaginaContas() {
           <Card key={conta.id}>
             <CardHeader>
               <div className="flex items-center justify-between">
-                <div className="rounded-lg border border-border/70 p-2 text-muted-foreground">
+                <div className="rounded-md border border-border/70 p-2 text-muted-foreground">
                   <IconBuildingBank className="size-4" />
                 </div>
                 <Badge variant="secondary">{conta.tipo}</Badge>
@@ -246,7 +247,7 @@ export function PaginaContas() {
             return (
               <div
                 key={cartao.id}
-                className="rounded-xl border border-border/70 p-4"
+                className="rounded-md border border-border/70 p-4"
               >
                 <div className="flex items-start justify-between">
                   <div>
@@ -288,7 +289,7 @@ export function PaginaContas() {
             (banco) => (
               <div
                 key={banco}
-                className="flex items-center gap-3 rounded-lg border border-border/70 px-4 py-3"
+                className="flex items-center gap-3 rounded-md border border-border/70 px-4 py-3"
               >
                 <div className="rounded-md bg-muted p-2">
                   <IconWallet className="size-4 text-muted-foreground" />

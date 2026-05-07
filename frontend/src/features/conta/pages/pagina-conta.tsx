@@ -79,7 +79,7 @@ export function PaginaConta() {
               </Badge>
             </div>
 
-            <div className="rounded-xl border border-border/70 p-4">
+            <div className="rounded-md border border-border/70 p-4">
               <p className="text-sm font-medium">Fluxo seguro</p>
               <p className="mt-1 text-sm text-muted-foreground">
                 1. Gere um codigo temporario autenticado no app.
@@ -93,7 +93,7 @@ export function PaginaConta() {
             </div>
 
             {tokenAtual ? (
-              <div className="rounded-xl border border-primary/20 bg-primary/5 p-4">
+              <div className="rounded-md border border-primary/20 bg-primary/5 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <p className="text-xs font-medium text-muted-foreground">
@@ -193,25 +193,25 @@ export function PaginaConta() {
             ) : null}
             {status ? (
               <>
-                <div className="rounded-lg border border-border/70 p-3">
+                <div className="rounded-md border border-border/70 p-3">
                   <p className="text-xs text-muted-foreground">Bot</p>
                   <p className="text-sm font-medium">
                     {status.botUsername ? `@${status.botUsername}` : "Nao configurado"}
                   </p>
                 </div>
-                <div className="rounded-lg border border-border/70 p-3">
+                <div className="rounded-md border border-border/70 p-3">
                   <p className="text-xs text-muted-foreground">Chat vinculado</p>
                   <p className="text-sm font-medium">
                     {status.telegramChatIdMascarado ?? "Nenhum"}
                   </p>
                 </div>
-                <div className="rounded-lg border border-border/70 p-3">
+                <div className="rounded-md border border-border/70 p-3">
                   <p className="text-xs text-muted-foreground">Usuario Telegram</p>
                   <p className="text-sm font-medium">
                     {status.telegramUserIdMascarado ?? "Nenhum"}
                   </p>
                 </div>
-                <div className="rounded-lg border border-border/70 p-3">
+                <div className="rounded-md border border-border/70 p-3">
                   <p className="text-xs text-muted-foreground">Sessao expira em</p>
                   <p className="text-sm font-medium">
                     {status.sessaoExpiraEm

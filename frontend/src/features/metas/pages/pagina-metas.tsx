@@ -66,7 +66,7 @@ export function PaginaMetas() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="rounded-xl border border-border/70 p-4">
+            <div className="rounded-md border border-border/70 p-4">
               <div className="mb-2 flex items-center gap-2">
                 <IconAward className="size-4 text-primary" />
                 <p className="text-sm font-semibold">Badge de consistencia</p>
@@ -75,7 +75,7 @@ export function PaginaMetas() {
                 6 meses seguidos contribuindo para metas prioritarias.
               </p>
             </div>
-            <div className="rounded-xl border border-border/70 p-4">
+            <div className="rounded-md border border-border/70 p-4">
               <div className="mb-2 flex items-center gap-2">
                 <IconTargetArrow className="size-4 text-primary" />
                 <p className="text-sm font-semibold">Streak atual</p>
@@ -99,7 +99,7 @@ export function PaginaMetas() {
             return (
               <div
                 key={meta.id}
-                className="rounded-xl border border-border/70 p-4"
+                className="rounded-md border border-border/70 p-4"
               >
                 <div className="mb-3 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
                   <div>

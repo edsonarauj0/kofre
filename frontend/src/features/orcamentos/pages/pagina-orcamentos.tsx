@@ -36,7 +36,7 @@ export function PaginaOrcamentos() {
           ].map((item) => (
             <div
               key={item.nome}
-              className="rounded-xl border border-border/70 p-4"
+              className="rounded-md border border-border/70 p-4"
             >
               <div className="mb-3 flex items-center justify-between">
                 <p className="text-sm font-medium">{item.nome}</p>
@@ -65,7 +65,7 @@ export function PaginaOrcamentos() {
             return (
               <div
                 key={orcamento.id}
-                className="rounded-xl border border-border/70 p-4"
+                className="rounded-md border border-border/70 p-4"
               >
                 <div className="mb-3 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
                   <div>

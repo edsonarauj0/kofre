@@ -38,6 +38,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import {
   Sheet,
   SheetContent,
@@ -279,7 +280,7 @@ function metricaTipo(rotulo: string, valor: number, destaque: string, icone: Rea
 
 function classesBotaoTipo(ativo: boolean) {
   return ativo
-    ? "border-primary/50 bg-primary/8 text-primary shadow-sm"
+    ? "border-primary/50 bg-primary/8 text-primary "
     : "border-border/70 bg-background text-foreground/88 hover:border-primary/30 hover:bg-muted/20"
 }
 
@@ -503,109 +504,94 @@ export function PaginaCategoria() {
 
   const renderEditorCategoria = () => (
     <div className="flex-1 space-y-6 overflow-y-auto px-6 pb-6">
-      <section className="rounded-4xl border border-border/70 bg-linear-to-br from-background via-background to-muted/25 p-5 shadow-sm">
+      <section className="rounded-md border border-border/70 bg-linear-to-br from-background via-background to-muted/25 p-5 ">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
           <div
-            className="flex size-28 shrink-0 items-center justify-center rounded-4xl border border-white/80 text-5xl shadow-inner"
+            className="flex size-28 shrink-0 items-center justify-center rounded-md border border-white/80 text-5xl shadow-inner"
             style={{
-              background: `linear-gradient(135deg, ${corComFallback(formularioCategoria.cor)}20, #ffffff)`,
+              background: `linear-gradient(135deg, ${corComFallback(formularioCategoria.cor)}25, #ffffff)`,
             }}
           >
             {renderizarIconeCategoria(formularioCategoria.icone, "size-12")}
           </div>
-          <div className="min-w-0 flex-1 space-y-4">
+          <div className="space-y-1.5">
             <Input
-              className="h-auto rounded-none border-0 border-b border-border/70 px-0 pb-3 text-2xl font-semibold shadow-none focus-visible:ring-0"
+              className="p-4"
               placeholder="Nome da categoria"
               value={formularioCategoria.nome}
               onChange={(event) =>
                 setFormularioCategoria((atual) => ({ ...atual, nome: event.target.value }))
               }
             />
-            <div className="grid gap-3">
-              <div className="space-y-1.5">
-                <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
-                  Grupo
-                </p>
-                <Input
-                  className="h-11 rounded-2xl border-border/70 bg-background/80"
-                  placeholder="Grupo"
-                  value={formularioCategoria.grupo}
-                  onChange={(event) =>
-                    setFormularioCategoria((atual) => ({ ...atual, grupo: event.target.value }))
-                  }
-                />
-              </div>
-              <div className="space-y-1.5">
-                <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
-                  Icone / emoji
-                </p>
-                <div className="flex gap-2">
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
+              <Input
+                className="p-4"
+                placeholder="Grupo"
+                value={formularioCategoria.grupo}
+                onChange={(event) =>
+                  setFormularioCategoria((atual) => ({ ...atual, grupo: event.target.value }))
+                }
+              />
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  className="w-full h-10 rounded-md hover:cursor-pointer"
+                  type="button"
+                  variant="outline"
+                >
+                  <span className="text-base leading-none w-full text-center">
+                    {ehEmojiOuCaractereVisual(formularioCategoria.icone)
+                      ? formularioCategoria.icone
+                      : "😊"}
+                  </span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-[20rem] rounded-md p-3">
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold text-foreground">Selecionar emoji</p>
+                    <p className="text-xs text-muted-foreground">
+                      Escolha um emoji rapido para a categoria.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-6 gap-2">
+                    {opcoesEmojiCategoria.map((emoji) => (
                       <Button
-                        className="h-11 rounded-2xl border-border/70 px-4"
+                        key={emoji.valor}
+                        className={`h-11 rounded-md border p-0 text-lg transition ${formularioCategoria.icone === emoji.valor
+                          ? "border-primary/45 bg-primary/7 "
+                          : "border-border/70 bg-background hover:border-primary/25 hover:bg-muted/30"
+                          }`}
                         type="button"
                         variant="outline"
+                        onClick={() =>
+                          setFormularioCategoria((atual) => ({
+                            ...atual,
+                            icone: emoji.valor,
+                          }))
+                        }
                       >
-                        <span className="text-base leading-none">
-                          {ehEmojiOuCaractereVisual(formularioCategoria.icone)
-                            ? formularioCategoria.icone
-                            : "😊"}
-                        </span>
+                        <span aria-label={emoji.rotulo}>{emoji.valor}</span>
                       </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-[20rem] rounded-2xl p-3">
-                      <div className="space-y-3">
-                        <div className="space-y-1">
-                          <p className="text-xs font-semibold text-foreground">Selecionar emoji</p>
-                          <p className="text-xs text-muted-foreground">
-                            Escolha um emoji rapido para a categoria.
-                          </p>
-                        </div>
-                        <div className="grid grid-cols-6 gap-2">
-                          {opcoesEmojiCategoria.map((emoji) => (
-                            <Button
-                              key={emoji.valor}
-                              className={`h-11 rounded-xl border p-0 text-lg transition ${
-                                formularioCategoria.icone === emoji.valor
-                                  ? "border-primary/45 bg-primary/7 shadow-sm"
-                                  : "border-border/70 bg-background hover:border-primary/25 hover:bg-muted/30"
-                              }`}
-                              type="button"
-                              variant="outline"
-                              onClick={() =>
-                                setFormularioCategoria((atual) => ({
-                                  ...atual,
-                                  icone: emoji.valor,
-                                }))
-                              }
-                            >
-                              <span aria-label={emoji.rotulo}>{emoji.valor}</span>
-                            </Button>
-                          ))}
-                        </div>
-                      </div>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            </div>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
       </section>
 
       <section className="space-y-3">
-        <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
+        <p className="text-muted-foreground">
           Tipo
         </p>
         <div className="grid grid-cols-2 gap-2">
           {(["DESPESA", "RECEITA", "TRANSFERENCIA", "INVESTIMENTO"] as const).map((tipo) => (
             <Button
               key={tipo}
-              className={`p-4 border transition ${
-                classesBotaoTipo(formularioCategoria.tipo === tipo)
-              }`}
+              className={`p-4 border transition ${classesBotaoTipo(formularioCategoria.tipo === tipo)
+                }`}
               type="button"
               variant="outline"
               onClick={() =>
@@ -630,27 +616,24 @@ export function PaginaCategoria() {
 
       {formularioCategoria.tipo === "DESPESA" ? (
         <section className="space-y-3">
-          <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
+          <p className="text-muted-foreground">
             Tipo de despesa
           </p>
           <div className="grid grid-cols-2 gap-3">
             {(["FIXA", "VARIAVEL"] as const).map((tipoDespesa) => (
               <Button
                 key={tipoDespesa}
-                className={`h-auto rounded-3xl border px-5 py-5 text-left transition ${
-                  formularioCategoria.tipoDespesa === tipoDespesa
-                    ? "border-primary/50 bg-primary/6 shadow-sm"
-                    : "border-border/70 bg-background hover:border-primary/30 hover:bg-muted/20"
-                }`}
+                className={`border p-4 py-5 text-left transition ${formularioCategoria.tipoDespesa === tipoDespesa
+                  ? "border-primary/50 bg-primary/6"
+                  : "border-border/70 bg-background hover:border-primary/30 hover:bg-muted/20"
+                  }`}
                 type="button"
                 variant="outline"
                 onClick={() =>
                   setFormularioCategoria((atual) => ({ ...atual, tipoDespesa }))
                 }
               >
-                <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                  {tipoDespesa === "FIXA" ? "Valor recorrente" : "Valor muda"}
-                </p>
+                {tipoDespesa === "FIXA" ? "Valor recorrente" : "Valor muda"}
               </Button>
             ))}
           </div>
@@ -658,37 +641,33 @@ export function PaginaCategoria() {
       ) : null}
 
       <section className="space-y-3">
-        <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
-          Aparencia
+        <p className="text-muted-foreground">
+          Aparência
         </p>
-        <div className="rounded-4xl border border-border/70 bg-muted/15 p-3">
-          <div className="flex items-center gap-3 rounded-2xl bg-background px-3 py-3">
-            <input
-              aria-label="Selecionar cor"
-              className="size-11 cursor-pointer rounded-2xl border border-border bg-transparent"
-              type="color"
-              value={formularioCategoria.cor}
-              onChange={(event) =>
-                setFormularioCategoria((atual) => ({ ...atual, cor: event.target.value }))
-              }
-            />
-            <div
-              className="size-11 rounded-2xl border border-border/70 shadow-inner"
-              style={{ backgroundColor: corComFallback(formularioCategoria.cor) }}
-            />
-            <Input
-              className="h-11 rounded-2xl border-border/70"
-              value={formularioCategoria.cor}
-              onChange={(event) =>
-                setFormularioCategoria((atual) => ({ ...atual, cor: event.target.value }))
-              }
-            />
-          </div>
+        <div className="flex items-center">
+          <Input
+            aria-label="Selecionar cor"
+            className="size-11 cursor-pointer rounded-md border hover:cursor-pointer "
+            type="color"
+            style={{ borderColor: formularioCategoria.cor, backgroundColor: `${formularioCategoria.cor}20` }}
+            value={formularioCategoria.cor}
+            onChange={(event) =>
+              setFormularioCategoria((atual) => ({ ...atual, cor: event.target.value }))
+            }
+          />
+          <Input
+            className={`h-11 rounded-md disabled ml-2 `}
+            value={formularioCategoria.cor}
+            disabled
+            onChange={(event) =>
+              setFormularioCategoria((atual) => ({ ...atual, cor: event.target.value }))
+            }
+          />
         </div>
       </section>
 
-      <section className="rounded-4xl border border-border/70 bg-muted/15 p-4">
-        <div className="flex items-start justify-between gap-4 rounded-2xl bg-background px-4 py-4">
+      <section className="rounded-md border border-border/70 bg-muted/15 p-4">
+        <div className="flex items-start justify-between gap-4 rounded-md bg-background px-4 py-4">
           <div className="space-y-1">
             <p className="text-sm font-semibold">Ocultar dos relatorios</p>
             <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">
@@ -719,7 +698,7 @@ export function PaginaCategoria() {
         titulo="Categorias"
         descricao="Organize suas transacoes com grupos, visibilidade e comportamento financeiro."
         acoes={
-          <Button className="rounded-xl" onClick={abrirCriacao}>
+          <Button className="rounded-md" onClick={abrirCriacao}>
             <IconPlus />
             Criar
           </Button>
@@ -737,22 +716,22 @@ export function PaginaCategoria() {
           {renderEditorCategoria()}
           <SheetFooter className="border-t border-border/60 bg-background/95 px-6 py-5 backdrop-blur-sm">
             <div className="flex w-full items-center justify-between gap-3">
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setSheetCriacaoAberto(false)
-                setMensagemErro(null)
-              }}
-            >
-              Cancelar
-            </Button>
-            <Button
-              className="rounded-2xl px-8"
-              disabled={criarCategoriaMutation.isPending}
-              onClick={() => void salvarNovaCategoria()}
-            >
-              {criarCategoriaMutation.isPending ? "Salvando..." : "Salvar"}
-            </Button>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setSheetCriacaoAberto(false)
+                  setMensagemErro(null)
+                }}
+              >
+                Cancelar
+              </Button>
+              <Button
+                className="rounded-md px-8"
+                disabled={criarCategoriaMutation.isPending}
+                onClick={() => void salvarNovaCategoria()}
+              >
+                {criarCategoriaMutation.isPending ? "Salvando..." : "Salvar"}
+              </Button>
             </div>
           </SheetFooter>
         </SheetContent>
@@ -767,33 +746,33 @@ export function PaginaCategoria() {
           {renderEditorCategoria()}
           <SheetFooter className="border-t border-border/60 bg-background/95 px-6 py-5 backdrop-blur-sm">
             <div className="flex w-full items-center justify-between gap-3">
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setSheetEdicaoAberto(false)
-                setCategoriaEditando(null)
-                setMensagemErro(null)
-              }}
-            >
-              Cancelar
-            </Button>
-            <div className="flex items-center gap-2">
-              {categoriaEditando ? (
-                <Button
-                  variant="outline"
-                  onClick={() => void excluirCategoriaMutation.mutateAsync(categoriaEditando.id)}
-                >
-                  Excluir
-                </Button>
-              ) : null}
               <Button
-                className="rounded-2xl px-8"
-                disabled={atualizarCategoriaMutation.isPending}
-                onClick={() => void salvarEdicaoCategoria()}
+                variant="ghost"
+                onClick={() => {
+                  setSheetEdicaoAberto(false)
+                  setCategoriaEditando(null)
+                  setMensagemErro(null)
+                }}
               >
-                {atualizarCategoriaMutation.isPending ? "Salvando..." : "Salvar"}
+                Cancelar
               </Button>
-            </div>
+              <div className="flex items-center gap-2">
+                {categoriaEditando ? (
+                  <Button
+                    variant="outline"
+                    onClick={() => void excluirCategoriaMutation.mutateAsync(categoriaEditando.id)}
+                  >
+                    Excluir
+                  </Button>
+                ) : null}
+                <Button
+                  className="rounded-md px-8"
+                  disabled={atualizarCategoriaMutation.isPending}
+                  onClick={() => void salvarEdicaoCategoria()}
+                >
+                  {atualizarCategoriaMutation.isPending ? "Salvando..." : "Salvar"}
+                </Button>
+              </div>
             </div>
           </SheetFooter>
         </SheetContent>
@@ -806,95 +785,95 @@ export function PaginaCategoria() {
             <SheetDescription>Ajuste o nome e a visibilidade do grupo.</SheetDescription>
           </SheetHeader>
           <div className="flex-1 space-y-6 px-6 py-6">
-            <div className="rounded-4xl border border-border/70 bg-muted/15 p-4">
-            <div className="space-y-2 rounded-2xl bg-background p-4">
-              <label className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
-                Nome do grupo
-              </label>
-              <Input
-                className="h-11 rounded-2xl border-border/70"
-                placeholder="Ex.: Emprestimos e financiamento"
-                value={grupoEditando?.grupoNovo ?? ""}
-                onChange={(event) =>
-                  setGrupoEditando((atual) =>
-                    atual
-                      ? {
+            <div className="rounded-md border border-border/70 bg-muted/15 p-4">
+              <div className="space-y-2 rounded-md bg-background p-4">
+                <Label className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
+                  Nome do grupo
+                </Label>
+                <Input
+                  className="h-11 rounded-md border-border/70"
+                  placeholder="Ex.: Emprestimos e financiamento"
+                  value={grupoEditando?.grupoNovo ?? ""}
+                  onChange={(event) =>
+                    setGrupoEditando((atual) =>
+                      atual
+                        ? {
                           ...atual,
                           grupoNovo: event.target.value,
                         }
-                      : atual
-                  )
-                }
-              />
-            </div>
+                        : atual
+                    )
+                  }
+                />
+              </div>
             </div>
 
-            <div className="rounded-4xl border border-border/70 bg-muted/15 p-4">
-              <div className="flex items-start justify-between gap-4 rounded-2xl bg-background px-4 py-4">
-              <div className="space-y-1">
-                <p className="text-sm font-semibold">Ocultar dos relatorios</p>
-                <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">
-                  Aplica a visibilidade em todas as categorias do grupo.
-                </p>
-              </div>
-              <Button
-                className="rounded-full px-4"
-                size="sm"
-                variant={grupoEditando?.ocultarRelatorios ? "default" : "outline"}
-                onClick={() =>
-                  setGrupoEditando((atual) =>
-                    atual
-                      ? {
+            <div className="rounded-md border border-border/70 bg-muted/15 p-4">
+              <div className="flex items-start justify-between gap-4 rounded-md bg-background px-4 py-4">
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold">Ocultar dos relatorios</p>
+                  <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">
+                    Aplica a visibilidade em todas as categorias do grupo.
+                  </p>
+                </div>
+                <Button
+                  className="rounded-full px-4"
+                  size="sm"
+                  variant={grupoEditando?.ocultarRelatorios ? "default" : "outline"}
+                  onClick={() =>
+                    setGrupoEditando((atual) =>
+                      atual
+                        ? {
                           ...atual,
                           ocultarRelatorios: !atual.ocultarRelatorios,
                         }
-                      : atual
-                  )
-                }
-              >
-                {grupoEditando?.ocultarRelatorios ? "Oculto" : "Visivel"}
-              </Button>
-            </div>
+                        : atual
+                    )
+                  }
+                >
+                  {grupoEditando?.ocultarRelatorios ? "Oculto" : "Visivel"}
+                </Button>
+              </div>
             </div>
           </div>
           <SheetFooter className="border-t border-border/60 bg-background/95 px-6 py-5 backdrop-blur-sm">
             <div className="flex w-full items-center justify-between gap-3">
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setSheetGrupoAberto(false)
-                setGrupoEditando(null)
-                setMensagemErro(null)
-              }}
-            >
-              Cancelar
-            </Button>
-            <div className="flex items-center gap-2">
-              {grupoEditando ? (
-                <Button
-                  variant="outline"
-                  onClick={() =>
-                    void excluirGrupoMutation.mutateAsync(grupoEditando.grupoAtual)
-                  }
-                >
-                  Excluir grupo
-                </Button>
-              ) : null}
               <Button
-                className="rounded-2xl px-8"
-                disabled={renomearGrupoMutation.isPending}
-                onClick={() => void salvarGrupoEditado()}
+                variant="ghost"
+                onClick={() => {
+                  setSheetGrupoAberto(false)
+                  setGrupoEditando(null)
+                  setMensagemErro(null)
+                }}
               >
-                {renomearGrupoMutation.isPending ? "Salvando..." : "Salvar"}
+                Cancelar
               </Button>
-            </div>
+              <div className="flex items-center gap-2">
+                {grupoEditando ? (
+                  <Button
+                    variant="outline"
+                    onClick={() =>
+                      void excluirGrupoMutation.mutateAsync(grupoEditando.grupoAtual)
+                    }
+                  >
+                    Excluir grupo
+                  </Button>
+                ) : null}
+                <Button
+                  className="rounded-md px-8"
+                  disabled={renomearGrupoMutation.isPending}
+                  onClick={() => void salvarGrupoEditado()}
+                >
+                  {renomearGrupoMutation.isPending ? "Salvando..." : "Salvar"}
+                </Button>
+              </div>
             </div>
           </SheetFooter>
         </SheetContent>
       </Sheet>
 
       {mensagemErro ? (
-        <Card className="rounded-2xl border-destructive/25">
+        <Card className="rounded-md border-destructive/25">
           <CardContent className="flex items-center justify-between gap-3 p-4 text-sm text-destructive">
             <span>{mensagemErro}</span>
             <Button onClick={() => setMensagemErro(null)} size="icon" type="button" variant="ghost">
@@ -908,7 +887,7 @@ export function PaginaCategoria() {
         {metricas.map((metrica) => (
           <Card
             key={metrica.rotulo}
-            className={`overflow-hidden rounded-2xl border-border/60 bg-linear-to-br ${metrica.destaque} shadow-none`}
+            className={`overflow-hidden rounded-md border-border/60 bg-linear-to-br ${metrica.destaque} shadow-none`}
           >
             <CardContent className="flex items-start justify-between p-5">
               <div>
@@ -917,7 +896,7 @@ export function PaginaCategoria() {
                 </p>
                 <p className="text-4xl font-semibold tracking-tight">{metrica.valor}</p>
               </div>
-              <div className="rounded-2xl bg-white/75 p-3 text-muted-foreground shadow-sm">
+              <div className="rounded-md bg-white/75 p-3 text-muted-foreground ">
                 {metrica.icone}
               </div>
             </CardContent>
@@ -925,10 +904,10 @@ export function PaginaCategoria() {
         ))}
       </section>
 
-      <Card className="rounded-2xl border-violet-200/70 bg-linear-to-r from-violet-50 via-fuchsia-50 to-white shadow-none">
+      <Card className="rounded-md border-violet-200/70 bg-linear-to-r from-violet-50 via-fuchsia-50 to-white shadow-none">
         <CardContent className="flex items-center justify-between gap-4 p-5">
           <div className="flex items-center gap-4">
-            <div className="rounded-2xl bg-violet-500/10 p-3 text-violet-700">
+            <div className="rounded-md bg-violet-500/10 p-3 text-violet-700">
               <IconWand className="size-5" />
             </div>
             <div>
@@ -938,14 +917,14 @@ export function PaginaCategoria() {
               </p>
             </div>
           </div>
-          <IconChevronRight className="size-4 text-muted-foreground" />
+          <IconChevronRight />
         </CardContent>
       </Card>
 
       <div className="relative">
         <IconSearch className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
-          className="h-12 rounded-2xl border-border/70 bg-white pl-10"
+          className="h-12 rounded-md border-border/70 bg-white pl-10"
           placeholder="Buscar categorias..."
           value={busca}
           onChange={(event) => setBusca(event.target.value)}
@@ -953,7 +932,7 @@ export function PaginaCategoria() {
       </div>
 
       <div className="grid gap-3 lg:grid-cols-[1.2fr_0.9fr]">
-        <div className="grid grid-cols-2 gap-2 rounded-2xl border border-border/70 bg-card p-1.5 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 rounded-md border border-border/70 bg-card p-1.5 md:grid-cols-4">
           {[
             {
               id: "DESPESA" as const,
@@ -982,11 +961,10 @@ export function PaginaCategoria() {
           ].map((filtro) => (
             <Button
               key={filtro.id}
-              className={`h-auto justify-between rounded-xl px-3 py-2 text-sm transition ${
-                filtroTipo === filtro.id
-                  ? "bg-foreground text-background shadow-sm"
-                  : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-              }`}
+              className={`h-auto justify-between rounded-md px-3 py-2 text-sm transition ${filtroTipo === filtro.id
+                ? "bg-foreground text-background "
+                : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+                }`}
               type="button"
               variant="ghost"
               onClick={() => setFiltroTipo(filtro.id)}
@@ -1000,18 +978,17 @@ export function PaginaCategoria() {
           ))}
         </div>
 
-        <div className="grid grid-cols-2 gap-2 rounded-2xl border border-border/70 bg-card p-1.5">
+        <div className="grid grid-cols-2 gap-2 rounded-md border border-border/70 bg-card p-1.5">
           {[
             { id: "GRUPOS" as const, label: "Grupos", total: grupos.length },
             { id: "CATEGORIAS" as const, label: "Categorias", total: categoriasFiltradas.length },
           ].map((modo) => (
             <Button
               key={modo.id}
-              className={`h-auto rounded-xl px-3 py-2 text-sm transition ${
-                modoVisualizacao === modo.id
-                  ? "bg-muted text-foreground shadow-sm"
-                  : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-              }`}
+              className={`h-auto rounded-md px-3 py-2 text-sm transition ${modoVisualizacao === modo.id
+                ? "bg-muted text-foreground "
+                : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                }`}
               type="button"
               variant="ghost"
               onClick={() => setModoVisualizacao(modo.id)}
@@ -1024,7 +1001,7 @@ export function PaginaCategoria() {
       </div>
 
       {categoriasQuery.isLoading ? (
-        <Card className="rounded-2xl">
+        <Card className="rounded-md">
           <CardContent className="p-6 text-sm text-muted-foreground">
             Carregando categorias...
           </CardContent>
@@ -1032,7 +1009,7 @@ export function PaginaCategoria() {
       ) : null}
 
       {categoriasQuery.isError ? (
-        <Card className="rounded-2xl border-destructive/30">
+        <Card className="rounded-md border-destructive/30">
           <CardContent className="p-6 text-sm text-destructive">
             Nao foi possivel carregar as categorias do backend.
           </CardContent>
@@ -1040,11 +1017,11 @@ export function PaginaCategoria() {
       ) : null}
 
       {!categoriasQuery.isLoading &&
-      !categoriasQuery.isError &&
-      categoriasFiltradas.length === 0 ? (
-        <Card className="rounded-2xl border-dashed border-border/70">
+        !categoriasQuery.isError &&
+        categoriasFiltradas.length === 0 ? (
+        <Card className="rounded-md border-dashed border-border/70">
           <CardContent className="flex flex-col items-center gap-3 p-10 text-center">
-            <div className="rounded-2xl bg-muted p-3 text-muted-foreground">
+            <div className="rounded-md bg-muted p-3 text-muted-foreground">
               <IconFolder className="size-6" />
             </div>
             <div>
@@ -1058,24 +1035,24 @@ export function PaginaCategoria() {
       ) : null}
 
       {!categoriasQuery.isLoading &&
-      !categoriasQuery.isError &&
-      categoriasFiltradas.length > 0 ? (
+        !categoriasQuery.isError &&
+        categoriasFiltradas.length > 0 ? (
         modoVisualizacao === "GRUPOS" ? (
           <div className="space-y-3">
             {grupos.map((grupo, indice) => (
               <Collapsible
                 key={grupo.id}
-                className="rounded-2xl border border-border/70 bg-card shadow-none"
+                className="rounded-md border border-border/70 bg-card shadow-none"
                 defaultOpen={indice < 4}
               >
-                <div className="flex items-center justify-between gap-4 px-4 py-4">
+                <div className="flex items-center justify-between gap-4 px-4 py-4 rounded-md">
                   <CollapsibleTrigger asChild>
                     <Button
                       className="h-auto min-w-0 flex-1 justify-start gap-4 px-0 py-0 text-left"
                       variant="ghost"
                     >
                       <div
-                        className={`flex size-12 shrink-0 items-center justify-center rounded-2xl bg-linear-to-br ${grupo.destaque} text-xl shadow-inner`}
+                        className={`flex size-12 shrink-0 items-center justify-center rounded-md bg-linear-to-br ${grupo.destaque} text-xl shadow-inner`}
                       >
                         {grupo.emoji}
                       </div>
@@ -1096,7 +1073,7 @@ export function PaginaCategoria() {
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button
-                          className="rounded-full p-2 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                          className="cursor-pointer"
                           type="button"
                           variant="ghost"
                         >
@@ -1131,7 +1108,6 @@ export function PaginaCategoria() {
                     </DropdownMenu>
                     <CollapsibleTrigger asChild>
                       <Button
-                        className="rounded-full p-2 text-muted-foreground transition hover:bg-muted hover:text-foreground"
                         type="button"
                         variant="ghost"
                       >
@@ -1154,9 +1130,9 @@ export function PaginaCategoria() {
                         onClick={() => abrirEdicao(categoria)}
                       >
                         <div
-                          className="flex size-10 items-center justify-center rounded-2xl border border-white/80 text-lg shadow-inner"
+                          className="flex size-10 items-center justify-center rounded-md border border-white/80 text-lg shadow-inner"
                           style={{
-                            background: `linear-gradient(135deg, ${corComFallback(categoria.cor)}24, #ffffff)`,
+                            background: `linear-gradient(135deg, ${corComFallback(categoria.cor)}25, #ffffff)`,
                           }}
                         >
                           {renderizarIconeCategoria(categoria.icone, "size-5")}
@@ -1182,7 +1158,7 @@ export function PaginaCategoria() {
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button
-                              className="rounded-full p-2 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                              className="cursor-pointer"
                               type="button"
                               variant="ghost"
                             >
@@ -1226,7 +1202,7 @@ export function PaginaCategoria() {
                           </DropdownMenuContent>
                         </DropdownMenu>
                         <Button
-                          className="rounded-full p-2 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                          className="cursor-pointer"
                           type="button"
                           variant="ghost"
                           onClick={() => abrirEdicao(categoria)}
@@ -1243,7 +1219,7 @@ export function PaginaCategoria() {
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {categoriasFiltradas.map((categoria) => (
-              <Card key={categoria.id} className="rounded-2xl border-border/70 shadow-none">
+              <Card key={categoria.id} className="rounded-md border-border/70 shadow-none">
                 <CardContent className="flex items-center justify-between gap-3 p-4">
                   <Button
                     className="h-auto min-w-0 flex-1 justify-start gap-3 px-0 py-0 text-left"
@@ -1252,9 +1228,9 @@ export function PaginaCategoria() {
                     onClick={() => abrirEdicao(categoria)}
                   >
                     <div
-                      className="flex size-11 shrink-0 items-center justify-center rounded-2xl border border-white/80 text-lg shadow-inner"
+                      className="flex size-11 shrink-0 items-center justify-center rounded-md border border-white/80 text-lg shadow-inner"
                       style={{
-                        background: `linear-gradient(135deg, ${corComFallback(categoria.cor)}22, #ffffff)`,
+                        background: `linear-gradient(135deg, ${corComFallback(categoria.cor)}25, #ffffff)`,
                       }}
                     >
                       {renderizarIconeCategoria(categoria.icone, "size-5")}

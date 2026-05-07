@@ -201,7 +201,7 @@ export function PaginaDashboard() {
             {transacoes.slice(0, 4).map((item) => (
               <div
                 key={item.id}
-                className="flex items-center justify-between rounded-lg border border-border/70 px-3 py-3"
+                className="flex items-center justify-between rounded-md border border-border/70 px-3 py-3"
               >
                 <div>
                   <p className="text-sm font-medium">{item.descricao}</p>

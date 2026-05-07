@@ -22,6 +22,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import {
   Sheet,
   SheetContent,
@@ -173,7 +174,7 @@ export function PaginaTransacoes() {
                 onSubmit={handleSubmit(onSubmit)}
               >
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium">Descricao</label>
+                  <Label className="text-xs font-medium">Descricao</Label>
                   <Input {...register("descricao")} />
                   {errors.descricao ? (
                     <p className="text-xs text-destructive">
@@ -182,7 +183,7 @@ export function PaginaTransacoes() {
                   ) : null}
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium">Tipo</label>
+                  <Label className="text-xs font-medium">Tipo</Label>
                   <Controller
                     control={control}
                     name="tipo"
@@ -208,7 +209,7 @@ export function PaginaTransacoes() {
                   ) : null}
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium">Categoria</label>
+                  <Label className="text-xs font-medium">Categoria</Label>
                   <Controller
                     control={control}
                     name="categoriaId"
@@ -237,7 +238,7 @@ export function PaginaTransacoes() {
                   ) : null}
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium">Valor</label>
+                  <Label className="text-xs font-medium">Valor</Label>
                   <Input type="number" step="0.01" {...register("valor")} />
                   {errors.valor ? (
                     <p className="text-xs text-destructive">
@@ -246,7 +247,7 @@ export function PaginaTransacoes() {
                   ) : null}
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium">Conta</label>
+                  <Label className="text-xs font-medium">Conta</Label>
                   <Controller
                     control={control}
                     name="contaId"
@@ -320,7 +321,7 @@ export function PaginaTransacoes() {
             {transacoesFiltradas.map((item) => (
               <div
                 key={item.id}
-                className="grid gap-3 rounded-lg border border-border/70 px-4 py-3 md:grid-cols-[1.4fr_0.8fr_0.7fr_0.6fr]"
+                className="grid gap-3 rounded-md border border-border/70 px-4 py-3 md:grid-cols-[1.4fr_0.8fr_0.7fr_0.6fr]"
               >
                 <div>
                   <p className="text-sm font-medium">{item.descricao}</p>

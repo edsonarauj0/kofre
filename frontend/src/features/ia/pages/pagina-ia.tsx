@@ -30,7 +30,7 @@ export function PaginaIa() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="rounded-xl border border-border/70 bg-muted/20 p-4">
+            <div className="rounded-md border border-border/70 bg-muted/20 p-4">
               <div className="mb-2 flex items-center gap-2">
                 <IconRobot className="size-4 text-primary" />
                 <p className="text-sm font-medium">Resumo automatico</p>
@@ -64,7 +64,7 @@ export function PaginaIa() {
             {dadosIniciais.insights.map((insight) => (
               <div
                 key={insight.titulo}
-                className="rounded-xl border border-border/70 p-4"
+                className="rounded-md border border-border/70 p-4"
               >
                 <div className="mb-2 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2">

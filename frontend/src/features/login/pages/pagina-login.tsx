@@ -17,6 +17,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { extrairMensagemErroApi } from "@/shared/lib/api-error"
 
 const schema = z.object({
@@ -76,7 +77,7 @@ export function PaginaLogin() {
         <CardContent>
           <form className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium">Email</label>
+              <Label className="text-xs font-medium">Email</Label>
               <div className="relative">
                 <IconMail className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input className="pl-8" {...register("email")} />
@@ -86,7 +87,7 @@ export function PaginaLogin() {
               ) : null}
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium">Senha</label>
+              <Label className="text-xs font-medium">Senha</Label>
               <div className="relative">
                 <IconLock className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input type="password" className="pl-8" {...register("senha")} />

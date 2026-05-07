@@ -29,7 +29,7 @@ export function CardMetrica({
           <CardDescription>{titulo}</CardDescription>
           <CardTitle className="mt-2 text-2xl">{valor}</CardTitle>
         </div>
-        <div className="rounded-lg border border-border/70 p-2 text-muted-foreground">
+        <div className="rounded-md border border-border/70 p-2 text-muted-foreground">
           {icone}
         </div>
       </CardHeader>
