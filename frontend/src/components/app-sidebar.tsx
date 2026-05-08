@@ -18,6 +18,7 @@ import { NavMain } from "@/components/nav-main"
 import { NavProjects } from "@/components/nav-projects"
 import { NavUser } from "@/components/nav-user"
 import { TeamSwitcher } from "@/components/team-switcher"
+import { BuscaGlobalTransacoes } from "@/features/transacoes/components/transacao-explorer"
 import {
   Sidebar,
   SidebarContent,
@@ -130,6 +131,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     <Sidebar collapsible="icon" variant="inset" {...props}>
       <SidebarHeader>
         <TeamSwitcher teams={data.teams} />
+        <BuscaGlobalTransacoes />
       </SidebarHeader>
       <SidebarContent>
         <NavMain items={data.navMain} />

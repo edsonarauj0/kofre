@@ -64,6 +64,9 @@ export const dadosIniciais: AplicacaoFinanceira = {
       tag: "casa",
       data: "2026-04-24",
       recorrente: false,
+      contaId: "conta-1",
+      contaTipo: "corrente",
+      contaInstituicao: "Nubank",
     },
     {
       id: "trans-2",
@@ -76,6 +79,9 @@ export const dadosIniciais: AplicacaoFinanceira = {
       tag: "fixa",
       data: "2026-04-05",
       recorrente: true,
+      contaId: "conta-1",
+      contaTipo: "corrente",
+      contaInstituicao: "Nubank",
     },
     {
       id: "trans-3",
@@ -88,6 +94,9 @@ export const dadosIniciais: AplicacaoFinanceira = {
       tag: "trabalho",
       data: "2026-04-25",
       recorrente: false,
+      contaId: "conta-1",
+      contaTipo: "corrente",
+      contaInstituicao: "Nubank",
     },
     {
       id: "trans-4",
@@ -100,6 +109,9 @@ export const dadosIniciais: AplicacaoFinanceira = {
       tag: "meta",
       data: "2026-04-18",
       recorrente: true,
+      contaId: "conta-2",
+      contaTipo: "poupanca",
+      contaInstituicao: "Inter",
     },
     {
       id: "trans-5",
@@ -112,6 +124,8 @@ export const dadosIniciais: AplicacaoFinanceira = {
       tag: "lazer",
       data: "2026-04-23",
       recorrente: false,
+      contaTipo: "cartao_credito",
+      contaInstituicao: "Mastercard",
     },
   ],
   orcamentos: [

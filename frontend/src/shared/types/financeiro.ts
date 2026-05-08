@@ -48,6 +48,13 @@ export interface Transacao {
   tag: string
   data: string
   recorrente: boolean
+  observacao?: string | null
+  contaId?: string
+  contaTipo?: TipoConta
+  contaInstituicao?: string
+  categoriaId?: string
+  categoriaTipo?: "DESPESA" | "RECEITA" | "TRANSFERENCIA" | "INVESTIMENTO"
+  categoriaGrupo?: string
 }
 
 export interface Orcamento {

@@ -46,7 +46,7 @@ interface CriarTransacaoRequest {
 function mapearTransacao(
   transacao: TransacaoResponseApi,
   categorias: CategoriaApi[],
-  contas: { id: string; nome: string }[]
+  contas: { id: string; nome: string; tipo?: string; instituicao?: string }[]
 ): Transacao {
   const categoria = categorias.find((item) => item.id === transacao.categoriaId)
   const conta = contas.find((item) => item.id === transacao.contaId)
@@ -61,7 +61,14 @@ function mapearTransacao(
     conta: conta?.nome ?? "Conta",
     tag: "api",
     data: transacao.dataLancamento,
+    observacao: transacao.observacao,
     recorrente: false,
+    contaId: transacao.contaId,
+    contaTipo: conta?.tipo as Transacao["contaTipo"],
+    contaInstituicao: conta?.instituicao,
+    categoriaId: transacao.categoriaId,
+    categoriaTipo: categoria?.tipo,
+    categoriaGrupo: categoria?.grupo,
   }
 }
 
@@ -109,7 +116,7 @@ export async function excluirGrupoCategoriaApi(grupoAtual: string) {
 
 export async function listarTransacoesApi(
   categorias: CategoriaApi[],
-  contas: { id: string; nome: string }[]
+  contas: { id: string; nome: string; tipo?: string; instituicao?: string }[]
 ) {
   const { data } = await http.get<TransacaoResponseApi[]>("/transacoes")
   return data.map((item) => mapearTransacao(item, categorias, contas))
@@ -118,4 +125,16 @@ export async function listarTransacoesApi(
 export async function criarTransacaoApi(payload: CriarTransacaoRequest) {
   const { data } = await http.post<TransacaoResponseApi>("/transacoes", payload)
   return data
+}
+
+export async function atualizarTransacaoApi(
+  transacaoId: string,
+  payload: CriarTransacaoRequest
+) {
+  const { data } = await http.put<TransacaoResponseApi>(`/transacoes/${transacaoId}`, payload)
+  return data
+}
+
+export async function excluirTransacaoApi(transacaoId: string) {
+  await http.delete(`/transacoes/${transacaoId}`)
 }

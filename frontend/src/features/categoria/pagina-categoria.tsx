@@ -5,6 +5,7 @@ import {
   IconCar,
   IconChevronDown,
   IconChevronRight,
+  IconCopy,
   IconCoin,
   IconDeviceLaptop,
   IconDotsVertical,
@@ -675,7 +676,7 @@ export function PaginaCategoria() {
             </p>
           </div>
           <Button
-            className="rounded-full px-4"
+            className="rounded-md px-4"
             size="sm"
             variant={formularioCategoria.ocultarRelatorios ? "default" : "outline"}
             onClick={() =>
@@ -738,11 +739,74 @@ export function PaginaCategoria() {
       </Sheet>
 
       <Sheet open={sheetEdicaoAberto} onOpenChange={setSheetEdicaoAberto}>
-        <SheetContent className="overflow-y-auto p-0 sm:max-w-[34rem]">
-          <SheetHeader className="border-b border-border/60 px-6 py-6">
+        <SheetContent className="overflow-y-auto p-0 sm:max-w-[34rem]" showCloseButton={false}>
+          <SheetHeader className="sr-only">
             <SheetTitle>Editar categoria</SheetTitle>
             <SheetDescription>Atualize os detalhes da categoria.</SheetDescription>
           </SheetHeader>
+          <div className="grid grid-cols-[2.5rem_1fr_2.5rem] items-start border-b border-border/60 px-4 py-4">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="justify-self-start hover:cursor-pointer"
+              onClick={() => {
+                setSheetEdicaoAberto(false)
+                setCategoriaEditando(null)
+                setMensagemErro(null)
+              }}
+            >
+              <IconX className="size-4 text-muted-foreground" />
+              <span className="sr-only">Fechar categoria</span>
+            </Button>
+            <div className="space-y-1 px-3 text-center">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                Categoria
+              </p>
+              <p className="text-sm text-muted-foreground">
+                {categoriaEditando?.nome ?? "Editar categoria"}
+              </p>
+            </div>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="justify-self-end hover:cursor-pointer"
+                >
+                  <IconDotsVertical className="size-4 text-muted-foreground" />
+                  <span className="sr-only">Mais acoes da categoria</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56 min-w-56">
+                <DropdownMenuItem
+                  onClick={() => {
+                    if (!categoriaEditando || !navigator.clipboard) {
+                      return
+                    }
+
+                    void navigator.clipboard.writeText(categoriaEditando.id)
+                  }}
+                >
+                  <IconCopy />
+                  Copiar ID
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => {
+                    if (!categoriaEditando) {
+                      return
+                    }
+
+                    void excluirCategoriaMutation.mutateAsync(categoriaEditando.id)
+                  }}
+                >
+                  <IconTrash />
+                  Excluir categoria
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
           {renderEditorCategoria()}
           <SheetFooter className="border-t border-border/60 bg-background/95 px-6 py-5 backdrop-blur-sm">
             <div className="flex w-full items-center justify-between gap-3">
@@ -817,7 +881,7 @@ export function PaginaCategoria() {
                   </p>
                 </div>
                 <Button
-                  className="rounded-full px-4"
+                  className="rounded-md px-4"
                   size="sm"
                   variant={grupoEditando?.ocultarRelatorios ? "default" : "outline"}
                   onClick={() =>

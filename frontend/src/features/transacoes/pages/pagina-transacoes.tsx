@@ -2,8 +2,22 @@ import * as React from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Controller, useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
+import { useNavigate } from "react-router-dom"
 import { z } from "zod"
-import { IconPlus, IconSearch } from "@tabler/icons-react"
+import {
+  IconArrowLeft,
+  IconArrowRight,
+  IconArrowsTransferUpDown,
+  IconCalendarMonth,
+  IconChevronRight,
+  IconDownload,
+  IconFileImport,
+  IconFilter,
+  IconPigMoney,
+  IconPlus,
+  IconSearch,
+  IconWallet,
+} from "@tabler/icons-react"
 
 import {
   criarCategoriaApi,
@@ -12,17 +26,21 @@ import {
   listarTransacoesApi,
 } from "@/features/transacoes/api/transacoes-api"
 import { listarContasApi } from "@/features/contas/api/contas-api"
+import { useTransacaoExplorer } from "@/features/transacoes/components/transacao-explorer"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import {
   Sheet,
   SheetContent,
@@ -38,8 +56,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { formatarData, formatarMoeda } from "@/shared/lib/formatadores"
+import { Separator } from "@/components/ui/separator"
+import { Textarea } from "@/components/ui/textarea"
 import { CabecalhoPagina } from "@/shared/components/cabecalho-pagina"
+import { LogoBanco } from "@/shared/components/logo-banco"
+import { formatarData, formatarMoeda } from "@/shared/lib/formatadores"
+import type { TipoConta, Transacao } from "@/shared/types/financeiro"
 
 const schema = z.object({
   descricao: z.string().min(3, "Informe uma descricao valida"),
@@ -50,9 +72,14 @@ const schema = z.object({
     .refine((valor) => Number(valor) > 0, "Informe um valor maior que zero"),
   contaId: z.string().min(1, "Selecione uma conta"),
   tipo: z.enum(["RECEITA", "DESPESA", "TRANSFERENCIA"]),
+  dataLancamento: z.string().min(1, "Informe a data do lancamento"),
+  observacao: z.string().max(240, "Use no maximo 240 caracteres").optional(),
 })
 
 type FormularioTransacao = z.infer<typeof schema>
+type SecaoTransacoes = "movimentacoes" | "investimentos" | "transferencias"
+type FiltroTipo = "TODOS" | "RECEITA" | "DESPESA" | "TRANSFERENCIA"
+type FiltroRecorrencia = "TODOS" | "RECORRENTES" | "UNICA"
 
 const categoriasPadrao = [
   { nome: "Alimentacao", cor: "#14b8a6", icone: "shopping-cart" },
@@ -61,11 +88,108 @@ const categoriasPadrao = [
   { nome: "Renda", cor: "#22c55e", icone: "wallet" },
 ] as const
 
+const valoresIniciaisFormulario: FormularioTransacao = {
+  tipo: "DESPESA",
+  dataLancamento: obterHojeIsoLocal(),
+  observacao: "",
+  descricao: "",
+  categoriaId: "",
+  contaId: "",
+  valor: "",
+}
+
+const secoesTransacoes: Array<{
+  id: SecaoTransacoes
+  rotulo: string
+}> = [
+  { id: "movimentacoes", rotulo: "Receitas/Despesas" },
+  { id: "investimentos", rotulo: "Investimentos" },
+  { id: "transferencias", rotulo: "Transferencias" },
+]
+
+function obterHojeIsoLocal() {
+  const agora = new Date()
+  const ano = agora.getFullYear()
+  const mes = String(agora.getMonth() + 1).padStart(2, "0")
+  const dia = String(agora.getDate()).padStart(2, "0")
+  return `${ano}-${mes}-${dia}`
+}
+
+function obterDataLocal(dataIso: string) {
+  const [ano, mes, dia] = dataIso.split("-").map(Number)
+  return new Date(ano ?? 0, (mes ?? 1) - 1, dia ?? 1)
+}
+
+function formatarMesAno(data: Date) {
+  return new Intl.DateTimeFormat("pt-BR", {
+    month: "long",
+    year: "numeric",
+  }).format(data)
+}
+
+function formatarDiaSemana(dataIso: string) {
+  return new Intl.DateTimeFormat("pt-BR", { weekday: "long" }).format(
+    obterDataLocal(dataIso)
+  )
+}
+
+function obterRotuloConta(tipo?: TipoConta) {
+  switch (tipo) {
+    case "cartao_credito":
+      return "Cartao"
+    case "corrente":
+      return "Conta corrente"
+    case "poupanca":
+      return "Poupanca"
+    case "investimento":
+      return "Investimento"
+    case "carteira":
+      return "Carteira"
+    case "cripto":
+      return "Cripto"
+    default:
+      return "Conta"
+  }
+}
+
+function obterCorValor(tipo: Transacao["tipo"]) {
+  if (tipo === "receita") {
+    return "text-emerald-600 dark:text-emerald-400"
+  }
+
+  if (tipo === "despesa") {
+    return "text-rose-600 dark:text-rose-400"
+  }
+
+  return "text-foreground"
+}
+
+function escapeCsv(valor: string | number) {
+  const texto = String(valor ?? "")
+  return `"${texto.replaceAll('"', '""')}"`
+}
+
 export function PaginaTransacoes() {
+  const navigate = useNavigate()
+  const { abrirTransacao } = useTransacaoExplorer()
   const queryClient = useQueryClient()
   const bootstrapCategoriasExecutado = React.useRef(false)
   const [busca, setBusca] = React.useState("")
   const [aberto, setAberto] = React.useState(false)
+  const [secaoAtiva, setSecaoAtiva] =
+    React.useState<SecaoTransacoes>("movimentacoes")
+  const [filtrosAbertos, setFiltrosAbertos] = React.useState(false)
+  const [importacaoAberta, setImportacaoAberta] = React.useState(false)
+  const [mesReferencia, setMesReferencia] = React.useState(
+    () => new Date(new Date().getFullYear(), new Date().getMonth(), 1)
+  )
+  const [filtroTipo, setFiltroTipo] = React.useState<FiltroTipo>("TODOS")
+  const [filtroContaId, setFiltroContaId] = React.useState("TODAS")
+  const [filtroCategoriaId, setFiltroCategoriaId] = React.useState("TODAS")
+  const [filtroRecorrencia, setFiltroRecorrencia] =
+    React.useState<FiltroRecorrencia>("TODOS")
+  const [selecionadas, setSelecionadas] = React.useState<string[]>([])
+
   const contasQuery = useQuery({
     queryKey: ["contas"],
     queryFn: listarContasApi,
@@ -80,19 +204,11 @@ export function PaginaTransacoes() {
       listarTransacoesApi(categoriasQuery.data ?? [], contasQuery.data ?? []),
     enabled: Boolean(contasQuery.data && categoriasQuery.data),
   })
+
   const criarCategoriaMutation = useMutation({
     mutationFn: criarCategoriaApi,
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["categorias"] })
-    },
-  })
-  const criarTransacaoMutation = useMutation({
-    mutationFn: criarTransacaoApi,
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["transacoes"] })
-      await queryClient.invalidateQueries({ queryKey: ["contas"] })
-      reset()
-      setAberto(false)
     },
   })
 
@@ -104,10 +220,35 @@ export function PaginaTransacoes() {
     formState: { errors, isSubmitting },
   } = useForm<FormularioTransacao>({
     resolver: zodResolver(schema),
-    defaultValues: {
-      tipo: "DESPESA",
+    defaultValues: valoresIniciaisFormulario,
+  })
+
+  const criarTransacaoMutation = useMutation({
+    mutationFn: criarTransacaoApi,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["transacoes"] })
+      await queryClient.invalidateQueries({ queryKey: ["contas"] })
+      setAberto(false)
     },
   })
+
+  const resetarFormulario = React.useCallback(() => {
+    reset({
+      ...valoresIniciaisFormulario,
+      dataLancamento: obterHojeIsoLocal(),
+    })
+  }, [reset])
+
+  const lidarMudancaAberturaFormulario = React.useCallback(
+    (proximoAberto: boolean) => {
+      setAberto(proximoAberto)
+
+      if (!proximoAberto) {
+        resetarFormulario()
+      }
+    },
+    [resetarFormulario]
+  )
 
   React.useEffect(() => {
     if (
@@ -126,24 +267,260 @@ export function PaginaTransacoes() {
         )
       )
     }
+  }, [categoriasQuery.data, categoriasQuery.isSuccess, criarCategoriaMutation])
+
+  const contas = contasQuery.data ?? []
+  const categorias = categoriasQuery.data ?? []
+  const transacoes = transacoesQuery.data ?? []
+
+  const categoriasDisponiveis = React.useMemo(() => {
+    return categorias.filter((categoria) => {
+      if (secaoAtiva === "investimentos") {
+        return categoria.tipo === "INVESTIMENTO"
+      }
+
+      if (secaoAtiva === "transferencias") {
+        return categoria.tipo === "TRANSFERENCIA"
+      }
+
+      return categoria.tipo === "DESPESA" || categoria.tipo === "RECEITA"
+    })
+  }, [categorias, secaoAtiva])
+
+  const transacoesFiltradas = React.useMemo(() => {
+    return transacoes
+      .filter((item) => {
+        const data = obterDataLocal(item.data)
+        return (
+          data.getMonth() === mesReferencia.getMonth() &&
+          data.getFullYear() === mesReferencia.getFullYear()
+        )
+      })
+      .filter((item) => {
+        if (secaoAtiva === "investimentos") {
+          return (
+            item.categoriaTipo === "INVESTIMENTO" || item.contaTipo === "investimento"
+          )
+        }
+
+        if (secaoAtiva === "transferencias") {
+          return (
+            item.tipo === "transferencia" || item.categoriaTipo === "TRANSFERENCIA"
+          )
+        }
+
+        return item.tipo === "receita" || item.tipo === "despesa"
+      })
+      .filter((item) => {
+        if (filtroTipo === "TODOS") {
+          return true
+        }
+
+        return item.tipo === filtroTipo.toLowerCase()
+      })
+      .filter((item) => (filtroContaId === "TODAS" ? true : item.contaId === filtroContaId))
+      .filter((item) =>
+        filtroCategoriaId === "TODAS" ? true : item.categoriaId === filtroCategoriaId
+      )
+      .filter((item) => {
+        if (filtroRecorrencia === "TODOS") {
+          return true
+        }
+
+        return filtroRecorrencia === "RECORRENTES" ? item.recorrente : !item.recorrente
+      })
+      .filter((item) => {
+        const alvo = [
+          item.descricao,
+          item.categoria,
+          item.subcategoria,
+          item.conta,
+          item.tag,
+        ]
+          .join(" ")
+          .toLowerCase()
+
+        return alvo.includes(busca.toLowerCase())
+      })
+      .sort((a, b) => obterDataLocal(b.data).getTime() - obterDataLocal(a.data).getTime())
   }, [
-    categoriasQuery.data,
-    categoriasQuery.isSuccess,
-    criarCategoriaMutation,
+    transacoes,
+    mesReferencia,
+    secaoAtiva,
+    filtroTipo,
+    filtroContaId,
+    filtroCategoriaId,
+    filtroRecorrencia,
+    busca,
   ])
 
-  const transacoes = transacoesQuery.data ?? []
-  const transacoesFiltradas = transacoes.filter((item) => {
-    const alvo = `${item.descricao} ${item.categoria} ${item.tag}`.toLowerCase()
-    return alvo.includes(busca.toLowerCase())
-  })
+  React.useEffect(() => {
+    setSelecionadas((atual) => {
+      const proximas = atual.filter((id) =>
+        transacoesFiltradas.some((item) => item.id === id)
+      )
+
+      if (
+        proximas.length === atual.length &&
+        proximas.every((item, indice) => item === atual[indice])
+      ) {
+        return atual
+      }
+
+      return proximas
+    })
+  }, [transacoesFiltradas])
+
+  const transacoesAgrupadas = React.useMemo(() => {
+    const grupos = new Map<
+      string,
+      {
+        data: string
+        itens: Transacao[]
+        total: number
+      }
+    >()
+
+    transacoesFiltradas.forEach((item) => {
+      const grupo = grupos.get(item.data)
+      if (grupo) {
+        grupo.itens.push(item)
+        grupo.total += item.tipo === "receita" ? item.valor : -item.valor
+        return
+      }
+
+      grupos.set(item.data, {
+        data: item.data,
+        itens: [item],
+        total: item.tipo === "receita" ? item.valor : -item.valor,
+      })
+    })
+
+    return Array.from(grupos.values()).sort(
+      (a, b) => obterDataLocal(b.data).getTime() - obterDataLocal(a.data).getTime()
+    )
+  }, [transacoesFiltradas])
+
+  const totais = React.useMemo(() => {
+    const receitas = transacoesFiltradas
+      .filter((item) => item.tipo === "receita")
+      .reduce((total, item) => total + item.valor, 0)
+    const despesas = transacoesFiltradas
+      .filter((item) => item.tipo === "despesa")
+      .reduce((total, item) => total + item.valor, 0)
+    const saldo = receitas - despesas
+
+    return {
+      receitas,
+      despesas,
+      saldo,
+      quantidade: transacoesFiltradas.length,
+    }
+  }, [transacoesFiltradas])
+
+  const quantidadeFiltrosAtivos = [
+    filtroTipo !== "TODOS",
+    filtroContaId !== "TODAS",
+    filtroCategoriaId !== "TODAS",
+    filtroRecorrencia !== "TODOS",
+  ].filter(Boolean).length
+
+  const todasVisiveisSelecionadas =
+    transacoesFiltradas.length > 0 &&
+    transacoesFiltradas.every((item) => selecionadas.includes(item.id))
+
+  const transacoesSelecionadas = transacoesFiltradas.filter((item) =>
+    selecionadas.includes(item.id)
+  )
+
+  const contasPorId = React.useMemo(
+    () => new Map(contas.map((conta) => [conta.id, conta])),
+    [contas]
+  )
+
+  const exportarTransacoes = () => {
+    const base = transacoesSelecionadas.length > 0 ? transacoesSelecionadas : transacoesFiltradas
+    if (base.length === 0 || typeof window === "undefined") {
+      return
+    }
+
+    const linhas = [
+      [
+        "descricao",
+        "tipo",
+        "categoria",
+        "conta",
+        "data",
+        "valor",
+        "recorrente",
+      ].join(","),
+      ...base.map((item) =>
+        [
+          escapeCsv(item.descricao),
+          escapeCsv(item.tipo),
+          escapeCsv(item.categoria),
+          escapeCsv(item.conta),
+          escapeCsv(item.data),
+          escapeCsv(item.valor.toFixed(2)),
+          escapeCsv(item.recorrente ? "sim" : "nao"),
+        ].join(",")
+      ),
+    ]
+
+    const blob = new Blob([linhas.join("\n")], {
+      type: "text/csv;charset=utf-8;",
+    })
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.href = url
+    link.download = `transacoes-${mesReferencia.getFullYear()}-${String(
+      mesReferencia.getMonth() + 1
+    ).padStart(2, "0")}.csv`
+    link.click()
+    window.URL.revokeObjectURL(url)
+  }
+
+  const avancarMes = (direcao: -1 | 1) => {
+    setMesReferencia(
+      (atual) => new Date(atual.getFullYear(), atual.getMonth() + direcao, 1)
+    )
+  }
+
+  const alternarSelecao = (transacaoId: string) => {
+    setSelecionadas((atual) =>
+      atual.includes(transacaoId)
+        ? atual.filter((id) => id !== transacaoId)
+        : [...atual, transacaoId]
+    )
+  }
+
+  const alternarSelecionarTodas = () => {
+    if (todasVisiveisSelecionadas) {
+      setSelecionadas((atual) =>
+        atual.filter((id) => !transacoesFiltradas.some((item) => item.id === id))
+      )
+      return
+    }
+
+    setSelecionadas((atual) => [
+      ...new Set([...atual, ...transacoesFiltradas.map((item) => item.id)]),
+    ])
+  }
+
+  const limparFiltros = () => {
+    setFiltroTipo("TODOS")
+    setFiltroContaId("TODAS")
+    setFiltroCategoriaId("TODAS")
+    setFiltroRecorrencia("TODOS")
+  }
 
   const onSubmit = async (valores: FormularioTransacao) => {
     await criarTransacaoMutation.mutateAsync({
       descricao: valores.descricao,
       tipo: valores.tipo,
       valor: Number(valores.valor),
-      dataLancamento: new Date().toISOString().slice(0, 10),
+      dataLancamento: valores.dataLancamento,
+      observacao: valores.observacao,
       contaId: valores.contaId,
       categoriaId: valores.categoriaId,
     })
@@ -152,196 +529,595 @@ export function PaginaTransacoes() {
   return (
     <div className="space-y-6">
       <CabecalhoPagina
-        titulo="Transacoes"
-        descricao="CRUD inicial de receitas, despesas e transferencias com busca local."
+        titulo=""
+        descricao=""
         acoes={
-          <Sheet open={aberto} onOpenChange={setAberto}>
-            <SheetTrigger asChild>
-              <Button>
-                <IconPlus />
-                Nova transacao
-              </Button>
-            </SheetTrigger>
-            <SheetContent>
-              <SheetHeader>
-                <SheetTitle>Registrar transacao</SheetTitle>
-                <SheetDescription>
-                  Adicione um novo lancamento financeiro rapidamente.
-                </SheetDescription>
-              </SheetHeader>
-              <form
-                className="space-y-4 p-6"
-                onSubmit={handleSubmit(onSubmit)}
+          <div className="inline-flex items-center gap-1 rounded-md border border-border/70 bg-background p-1">
+            {secoesTransacoes.map((secao) => (
+              <Button
+                key={secao.id}
+                size="sm"
+                variant={secaoAtiva === secao.id ? "secondary" : "ghost"}
+                onClick={() => setSecaoAtiva(secao.id)}
               >
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-medium">Descricao</Label>
-                  <Input {...register("descricao")} />
-                  {errors.descricao ? (
-                    <p className="text-xs text-destructive">
-                      {errors.descricao.message}
-                    </p>
-                  ) : null}
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-medium">Tipo</Label>
-                  <Controller
-                    control={control}
-                    name="tipo"
-                    render={({ field }) => (
-                      <Select value={field.value} onValueChange={field.onChange}>
-                        <SelectTrigger>
-                          <SelectValue placeholder="Selecione o tipo" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="DESPESA">Despesa</SelectItem>
-                          <SelectItem value="RECEITA">Receita</SelectItem>
-                          <SelectItem value="TRANSFERENCIA">
-                            Transferencia
-                          </SelectItem>
-                        </SelectContent>
-                      </Select>
-                    )}
-                  />
-                  {errors.tipo ? (
-                    <p className="text-xs text-destructive">
-                      {errors.tipo.message}
-                    </p>
-                  ) : null}
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-medium">Categoria</Label>
-                  <Controller
-                    control={control}
-                    name="categoriaId"
-                    render={({ field }) => (
-                      <Select
-                        value={field.value}
-                        onValueChange={field.onChange}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Selecione" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {(categoriasQuery.data ?? []).map((categoria) => (
-                            <SelectItem key={categoria.id} value={categoria.id}>
-                              {categoria.nome}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    )}
-                  />
-                  {errors.categoriaId ? (
-                    <p className="text-xs text-destructive">
-                      {errors.categoriaId.message}
-                    </p>
-                  ) : null}
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-medium">Valor</Label>
-                  <Input type="number" step="0.01" {...register("valor")} />
-                  {errors.valor ? (
-                    <p className="text-xs text-destructive">
-                      {errors.valor.message}
-                    </p>
-                  ) : null}
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-medium">Conta</Label>
-                  <Controller
-                    control={control}
-                    name="contaId"
-                    render={({ field }) => (
-                      <Select
-                        value={field.value}
-                        onValueChange={field.onChange}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Selecione" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {(contasQuery.data ?? []).map((conta) => (
-                            <SelectItem key={conta.id} value={conta.id}>
-                              {conta.nome}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    )}
-                  />
-                  {errors.contaId ? (
-                    <p className="text-xs text-destructive">
-                      {errors.contaId.message}
-                    </p>
-                  ) : null}
-                </div>
-                {contasQuery.data?.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">
-                    Crie uma conta primeiro na tela de contas para registrar
-                    transacoes.
-                  </p>
-                ) : null}
-                <Button className="w-full" size="lg" disabled={isSubmitting}>
-                  {isSubmitting ? "Salvando..." : "Salvar transacao"}
-                </Button>
-              </form>
-            </SheetContent>
-          </Sheet>
+                {secao.rotulo}
+              </Button>
+            ))}
+          </div>
         }
       />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Busca e listagem</CardTitle>
-          <CardDescription>
-            Filtro rapido por descricao, categoria ou tag.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="relative mb-4 max-w-md">
-            <IconSearch className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground" />
+      <Card className="border-border/70">
+        <CardContent className="space-y-6 p-5">
+          <div className="relative">
+            <IconSearch className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
-              className="pl-8"
-              placeholder="Buscar transacao"
+              className="h-10 pl-9"
+              placeholder="Buscar transacoes por descricao, conta, categoria ou tag"
               value={busca}
               onChange={(event) => setBusca(event.target.value)}
             />
           </div>
-          {transacoesQuery.isLoading ? (
-            <p className="mb-4 text-sm text-muted-foreground">
-              Carregando transacoes...
-            </p>
+
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-center gap-2">
+              <Button size="icon-sm" variant="ghost" onClick={() => avancarMes(-1)}>
+                <IconArrowLeft className="size-3.5" />
+              </Button>
+              <div className="min-w-44">
+                <p className="text-base font-semibold capitalize">
+                  {formatarMesAno(mesReferencia)}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {transacoesFiltradas.length} lancamentos encontrados
+                </p>
+              </div>
+              <Button size="icon-sm" variant="ghost" onClick={() => avancarMes(1)}>
+                <IconArrowRight className="size-3.5" />
+              </Button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant={filtrosAbertos ? "secondary" : "outline"}
+                onClick={() => setFiltrosAbertos((atual) => !atual)}
+              >
+                <IconFilter className="size-3.5" />
+                Filtros
+                {quantidadeFiltrosAtivos > 0 ? (
+                  <Badge variant="secondary">{quantidadeFiltrosAtivos}</Badge>
+                ) : null}
+              </Button>
+
+              <Dialog open={importacaoAberta} onOpenChange={setImportacaoAberta}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setImportacaoAberta(true)}
+                >
+                  <IconFileImport className="size-3.5" />
+                  Importar
+                </Button>
+                <DialogContent className="max-w-xl">
+                  <DialogHeader>
+                    <DialogTitle>Importar lancamentos</DialogTitle>
+                    <DialogDescription>
+                      Escolha como deseja trazer novos registros para o sistema.
+                    </DialogDescription>
+                  </DialogHeader>
+
+                  <div className="grid gap-3">
+                    <div className="border border-border/70 p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-semibold">
+                            Importar fatura com IA
+                          </p>
+                          <p className="mt-1 text-sm text-muted-foreground">
+                            Envie a fatura do cartao para a IA ler, categorizar e
+                            montar o rascunho antes de processar.
+                          </p>
+                        </div>
+                        <Badge variant="secondary">Recomendado</Badge>
+                      </div>
+                      <Button
+                        className="mt-4"
+                        onClick={() => {
+                          setImportacaoAberta(false)
+                          navigate("/ia")
+                        }}
+                      >
+                        Abrir importacao com IA
+                      </Button>
+                    </div>
+
+                    <div className="border border-border/70 p-4">
+                      <p className="text-sm font-semibold">Lancamento manual em lote</p>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        Para registros pontuais, continue usando o cadastro manual.
+                        Em breve podemos expandir isso para importacao via arquivo.
+                      </p>
+                      <Button
+                        className="mt-4"
+                        variant="outline"
+                        onClick={() => {
+                          setImportacaoAberta(false)
+                          setAberto(true)
+                        }}
+                      >
+                        Abrir cadastro manual
+                      </Button>
+                    </div>
+                  </div>
+
+                  <DialogFooter>
+                    <Button
+                      variant="outline"
+                      onClick={() => setImportacaoAberta(false)}
+                    >
+                      Fechar
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={transacoesFiltradas.length === 0}
+                onClick={exportarTransacoes}
+              >
+                <IconDownload className="size-3.5" />
+                {transacoesSelecionadas.length > 0 ? "Exportar selecionadas" : "Exportar"}
+              </Button>
+
+              <Sheet open={aberto} onOpenChange={lidarMudancaAberturaFormulario}>
+                <SheetTrigger asChild>
+                  <Button size="lg">
+                    <IconPlus />
+                    Adicionar transacao
+                  </Button>
+                </SheetTrigger>
+                <SheetContent>
+                  <SheetHeader>
+                    <SheetTitle>Registrar transacao</SheetTitle>
+                    <SheetDescription>
+                      Adicione um novo lancamento financeiro rapidamente.
+                    </SheetDescription>
+                  </SheetHeader>
+                  <form className="space-y-4 p-6" onSubmit={handleSubmit(onSubmit)}>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-medium">Descricao</Label>
+                      <Input {...register("descricao")} />
+                      {errors.descricao ? (
+                        <p className="text-xs text-destructive">
+                          {errors.descricao.message}
+                        </p>
+                      ) : null}
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <Label className="text-xs font-medium">Tipo</Label>
+                        <Controller
+                          control={control}
+                          name="tipo"
+                          render={({ field }) => (
+                            <Select value={field.value} onValueChange={field.onChange}>
+                              <SelectTrigger>
+                                <SelectValue placeholder="Selecione o tipo" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="DESPESA">Despesa</SelectItem>
+                                <SelectItem value="RECEITA">Receita</SelectItem>
+                                <SelectItem value="TRANSFERENCIA">
+                                  Transferencia
+                                </SelectItem>
+                              </SelectContent>
+                            </Select>
+                          )}
+                        />
+                        {errors.tipo ? (
+                          <p className="text-xs text-destructive">{errors.tipo.message}</p>
+                        ) : null}
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <Label className="text-xs font-medium">Data</Label>
+                        <Input type="date" {...register("dataLancamento")} />
+                        {errors.dataLancamento ? (
+                          <p className="text-xs text-destructive">
+                            {errors.dataLancamento.message}
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-medium">Categoria</Label>
+                      <Controller
+                        control={control}
+                        name="categoriaId"
+                        render={({ field }) => (
+                          <Select value={field.value} onValueChange={field.onChange}>
+                            <SelectTrigger>
+                              <SelectValue placeholder="Selecione" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {categorias.map((categoria) => (
+                                <SelectItem key={categoria.id} value={categoria.id}>
+                                  {categoria.nome}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        )}
+                      />
+                      {errors.categoriaId ? (
+                        <p className="text-xs text-destructive">
+                          {errors.categoriaId.message}
+                        </p>
+                      ) : null}
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <Label className="text-xs font-medium">Valor</Label>
+                        <Input type="number" step="0.01" {...register("valor")} />
+                        {errors.valor ? (
+                          <p className="text-xs text-destructive">{errors.valor.message}</p>
+                        ) : null}
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <Label className="text-xs font-medium">Conta</Label>
+                        <Controller
+                          control={control}
+                          name="contaId"
+                          render={({ field }) => (
+                            <Select value={field.value} onValueChange={field.onChange}>
+                              <SelectTrigger>
+                                <SelectValue placeholder="Selecione" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {contas.map((conta) => (
+                                  <SelectItem key={conta.id} value={conta.id}>
+                                    <div className="flex items-center gap-2">
+                                      <LogoBanco instituicao={conta.instituicao} tamanho="sm" />
+                                      <span>{conta.nome}</span>
+                                    </div>
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          )}
+                        />
+                        {errors.contaId ? (
+                          <p className="text-xs text-destructive">{errors.contaId.message}</p>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-medium">Observacao</Label>
+                      <Textarea
+                        className="min-h-24"
+                        placeholder="Opcional"
+                        {...register("observacao")}
+                      />
+                      {errors.observacao ? (
+                        <p className="text-xs text-destructive">
+                          {errors.observacao.message}
+                        </p>
+                      ) : null}
+                    </div>
+
+                    {contas.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        Crie uma conta primeiro na tela de contas para registrar
+                        transacoes.
+                      </p>
+                    ) : null}
+
+                    <Button className="w-full" size="lg" disabled={isSubmitting}>
+                      {isSubmitting ? "Salvando..." : "Salvar transacao"}
+                    </Button>
+                  </form>
+                </SheetContent>
+              </Sheet>
+            </div>
+          </div>
+
+          {filtrosAbertos ? (
+            <div className="grid gap-3 border border-border/70 bg-muted/15 p-4 md:grid-cols-2 xl:grid-cols-5">
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">Tipo</Label>
+                <Select value={filtroTipo} onValueChange={(valor) => setFiltroTipo(valor as FiltroTipo)}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="TODOS">Todos</SelectItem>
+                    <SelectItem value="RECEITA">Receitas</SelectItem>
+                    <SelectItem value="DESPESA">Despesas</SelectItem>
+                    <SelectItem value="TRANSFERENCIA">Transferencias</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">Conta</Label>
+                <Select value={filtroContaId} onValueChange={setFiltroContaId}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="TODAS">Todas</SelectItem>
+                    {contas.map((conta) => (
+                      <SelectItem key={conta.id} value={conta.id}>
+                        <div className="flex items-center gap-2">
+                          <LogoBanco instituicao={conta.instituicao} tamanho="sm" />
+                          <span>{conta.nome}</span>
+                        </div>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">Categoria</Label>
+                <Select value={filtroCategoriaId} onValueChange={setFiltroCategoriaId}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="TODAS">Todas</SelectItem>
+                    {categoriasDisponiveis.map((categoria) => (
+                      <SelectItem key={categoria.id} value={categoria.id}>
+                        {categoria.nome}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">Recorrencia</Label>
+                <Select
+                  value={filtroRecorrencia}
+                  onValueChange={(valor) => setFiltroRecorrencia(valor as FiltroRecorrencia)}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="TODOS">Todas</SelectItem>
+                    <SelectItem value="RECORRENTES">Recorrentes</SelectItem>
+                    <SelectItem value="UNICA">Avulsas</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex items-end">
+                <Button className="w-full" variant="outline" onClick={limparFiltros}>
+                  Limpar filtros
+                </Button>
+              </div>
+            </div>
           ) : null}
+
+          <div className="grid gap-4 border-y border-border/70 py-4 md:grid-cols-4">
+            <div>
+              <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                Transacoes
+              </p>
+              <p className="mt-2 text-3xl font-semibold">{totais.quantidade}</p>
+            </div>
+            <div>
+              <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                Receitas
+              </p>
+              <p className="mt-2 text-3xl font-semibold text-emerald-600 dark:text-emerald-400">
+                {formatarMoeda(totais.receitas)}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                Despesas
+              </p>
+              <p className="mt-2 text-3xl font-semibold text-rose-600 dark:text-rose-400">
+                {formatarMoeda(totais.despesas)}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                Saldo
+              </p>
+              <p
+                className={
+                  totais.saldo >= 0
+                    ? "mt-2 text-3xl font-semibold text-emerald-600 dark:text-emerald-400"
+                    : "mt-2 text-3xl font-semibold text-rose-600 dark:text-rose-400"
+                }
+              >
+                {formatarMoeda(totais.saldo)}
+              </p>
+            </div>
+          </div>
+
+          {selecionadas.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border border-border/70 bg-muted/15 px-3 py-2 text-sm">
+              <span>
+                {selecionadas.length} transacao(oes) selecionada(s) neste periodo.
+              </span>
+              <Button size="sm" variant="outline" onClick={() => setSelecionadas([])}>
+                Limpar selecao
+              </Button>
+            </div>
+          ) : null}
+
+          {transacoesQuery.isLoading ? (
+            <p className="text-sm text-muted-foreground">Carregando transacoes...</p>
+          ) : null}
+
           {transacoesQuery.isError ? (
-            <p className="mb-4 text-sm text-destructive">
+            <p className="text-sm text-destructive">
               Nao foi possivel carregar as transacoes do backend.
             </p>
           ) : null}
-          <div className="space-y-3">
-            {transacoesFiltradas.map((item) => (
-              <div
-                key={item.id}
-                className="grid gap-3 rounded-md border border-border/70 px-4 py-3 md:grid-cols-[1.4fr_0.8fr_0.7fr_0.6fr]"
-              >
-                <div>
-                  <p className="text-sm font-medium">{item.descricao}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {item.categoria} • {item.subcategoria}
-                  </p>
-                </div>
-                <div className="text-sm text-muted-foreground">{item.conta}</div>
-                <div className="flex items-center gap-2">
-                  <Badge variant="outline">{item.tag}</Badge>
-                  <span className="text-xs text-muted-foreground">
-                    {formatarData(item.data)}
-                  </span>
-                </div>
-                <div className="text-right text-sm font-semibold">
-                  {item.tipo === "receita" ? "+" : "-"}
-                  {formatarMoeda(item.valor)}
-                </div>
+
+          <div className="overflow-hidden border border-border/70">
+            <div className="hidden grid-cols-[1.7fr_1fr_1fr_0.7fr_36px] items-center gap-4 border-b border-border/70 bg-muted/10 px-4 py-3 text-xs font-medium tracking-wide text-muted-foreground uppercase lg:grid">
+              <div>Descricao</div>
+              <div>Conta</div>
+              <div>Categoria</div>
+              <div className="text-right">Valor</div>
+              <label className="flex justify-end">
+                <Checkbox
+                  aria-label="Selecionar todas as transacoes visiveis"
+                  checked={todasVisiveisSelecionadas}
+                  onCheckedChange={() => alternarSelecionarTodas()}
+                />
+              </label>
+            </div>
+
+            {transacoesAgrupadas.length === 0 ? (
+              <div className="px-4 py-10 text-center">
+                <p className="text-sm font-medium">Nenhuma transacao encontrada</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Ajuste a busca, os filtros ou navegue para outro mes.
+                </p>
               </div>
-            ))}
+            ) : (
+              transacoesAgrupadas.map((grupo, indice) => (
+                <div key={grupo.data}>
+                  {indice > 0 ? <Separator /> : null}
+                  <div className="flex items-center justify-between gap-3 px-4 py-3">
+                    <div>
+                      <p className="text-base font-semibold">
+                        {obterDataLocal(grupo.data).getDate()}{" "}
+                        <span className="ml-2 text-sm font-normal text-muted-foreground capitalize">
+                          {formatarDiaSemana(grupo.data)}
+                        </span>
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {formatarData(grupo.data)}
+                      </p>
+                    </div>
+                    <p
+                      className={
+                        grupo.total >= 0
+                          ? "text-sm font-semibold text-emerald-600 dark:text-emerald-400"
+                          : "text-sm font-semibold text-rose-600 dark:text-rose-400"
+                      }
+                    >
+                      {formatarMoeda(grupo.total)}
+                    </p>
+                  </div>
+
+                  {grupo.itens.map((item) => {
+                    const conta = item.contaId ? contasPorId.get(item.contaId) : undefined
+                    const categoria = categorias.find(
+                      (categoriaItem) => categoriaItem.id === item.categoriaId
+                    )
+
+                    return (
+                      <div
+                        key={item.id}
+                        className="grid gap-3 border-t border-border/70 px-4 py-4 transition-colors hover:bg-muted/60 hover:cursor-pointer lg:grid-cols-[1.7fr_1fr_1fr_0.7fr_36px] lg:items-center"
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => abrirTransacao(item.id)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault()
+                            abrirTransacao(item.id)
+                          }
+                        }}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-3">
+                            <div className="border border-border/70 bg-muted/20 p-2 text-muted-foreground">
+                              <IconCalendarMonth className="size-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium">
+                                {item.descricao}
+                              </p>
+                              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                                {item.recorrente ? (
+                                  <Badge variant="secondary">Recorrente</Badge>
+                                ) : null}
+                                <span>{item.tag}</span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-3">
+                          <LogoBanco
+                            instituicao={conta?.instituicao ?? item.contaInstituicao}
+                            tamanho="sm"
+                          />
+                          <div>
+                            <p className="text-sm font-medium">{item.conta}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {obterRotuloConta(conta?.tipo ?? item.contaTipo)}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-3">
+                          <div
+                            className="border border-border/70 bg-muted/20 p-2 text-muted-foreground"
+                            style={{
+                              borderColor: categoria?.cor ? `${categoria.cor}55` : undefined,
+                            }}
+                          >
+                            {secaoAtiva === "transferencias" ? (
+                              <IconArrowsTransferUpDown className="size-4" />
+                            ) : secaoAtiva === "investimentos" ? (
+                              <IconPigMoney className="size-4" />
+                            ) : (
+                              <IconWallet className="size-4" />
+                            )}
+                          </div>
+                          <div className="flex min-w-0 items-center gap-2">
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium">
+                                {item.categoria}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {item.subcategoria}
+                              </p>
+                            </div>
+                            <IconChevronRight className="size-4 text-muted-foreground" />
+                          </div>
+                        </div>
+
+                        <div
+                          className={`text-left text-sm font-semibold lg:text-right ${obterCorValor(item.tipo)}`}
+                        >
+                          {item.tipo === "receita" ? "+" : item.tipo === "despesa" ? "-" : ""}
+                          {formatarMoeda(item.valor)}
+                        </div>
+
+                        <label className="flex items-center justify-start lg:justify-end">
+                          <Checkbox
+                            aria-label={`Selecionar transacao ${item.descricao}`}
+                            checked={selecionadas.includes(item.id)}
+                            onClick={(event) => event.stopPropagation()}
+                            onCheckedChange={() => alternarSelecao(item.id)}
+                          />
+                        </label>
+                      </div>
+                    )
+                  })}
+                </div>
+              ))
+            )}
           </div>
         </CardContent>
       </Card>

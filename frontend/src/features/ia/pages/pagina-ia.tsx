@@ -34,6 +34,7 @@ import {
 } from "@/features/ia/api/importacao-fatura-api"
 import { listarCategoriasApi, type CategoriaApi } from "@/features/transacoes/api/transacoes-api"
 import { CabecalhoPagina } from "@/shared/components/cabecalho-pagina"
+import { LogoBanco } from "@/shared/components/logo-banco"
 import { extrairMensagemErroApi } from "@/shared/lib/api-error"
 import { formatarData, formatarMoeda } from "@/shared/lib/formatadores"
 
@@ -142,6 +143,9 @@ export function PaginaIa() {
   const totalCategoriasNovas = itensSelecionados.filter(
     (item) => !item.categoriaId && item.categoriaNome.trim().length > 0
   ).length
+  const contaDestinoAnalise = analise
+    ? contas.find((conta) => conta.id === analise.contaId)
+    : null
 
   const processarAnalise = async () => {
     if (!analise) {
@@ -236,7 +240,12 @@ export function PaginaIa() {
                           <SelectContent>
                             {contasSelecionaveis.map((conta) => (
                               <SelectItem key={conta.id} value={conta.id}>
-                                {conta.nome} • {conta.instituicao}
+                                <div className="flex items-center gap-2">
+                                  <LogoBanco instituicao={conta.instituicao} tamanho="sm" />
+                                  <span>
+                                    {conta.nome} • {conta.instituicao}
+                                  </span>
+                                </div>
                               </SelectItem>
                             ))}
                           </SelectContent>
@@ -334,7 +343,13 @@ export function PaginaIa() {
                             </div>
                             <div className="rounded-md border border-border/70 p-4">
                               <p className="text-xs text-muted-foreground">Conta de destino</p>
-                              <p className="mt-2 text-lg font-semibold">{analise.contaNome}</p>
+                              <div className="mt-2 flex items-center gap-3">
+                                <LogoBanco
+                                  instituicao={contaDestinoAnalise?.instituicao}
+                                  tamanho="sm"
+                                />
+                                <p className="text-lg font-semibold">{analise.contaNome}</p>
+                              </div>
                             </div>
                           </div>
 

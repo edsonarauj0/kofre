@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Controller, useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
-import { IconBuildingBank, IconCreditCard, IconPlus, IconWallet } from "@tabler/icons-react"
+import { IconCreditCard, IconPlus } from "@tabler/icons-react"
 
 import { criarContaApi, listarContasApi } from "@/features/contas/api/contas-api"
 import { Badge } from "@/components/ui/badge"
@@ -26,6 +26,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { dadosIniciais } from "@/shared/lib/dados-mock"
+import { LogoBanco } from "@/shared/components/logo-banco"
+import { bancosDisponiveis } from "@/shared/lib/bancos"
 import { formatarData, formatarMoeda } from "@/shared/lib/formatadores"
 import { CabecalhoPagina } from "@/shared/components/cabecalho-pagina"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
@@ -72,6 +74,7 @@ export function PaginaContas() {
     resolver: zodResolver(schemaConta),
     defaultValues: {
       tipo: "CORRENTE",
+      instituicao: bancosDisponiveis[0]?.nome ?? "Nubank",
     },
   })
 
@@ -159,8 +162,28 @@ export function PaginaContas() {
               ) : null}
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs font-medium">Instituicao</Label>
-              <Input {...register("instituicao")} />
+              <Label className="text-xs font-medium">Instituição</Label>
+              <Controller
+                control={control}
+                name="instituicao"
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Selecione a instituição" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {bancosDisponiveis.map((banco) => (
+                        <SelectItem key={banco.id} value={banco.nome}>
+                          <div className="flex items-center gap-2">
+                            <LogoBanco instituicao={banco.nome} tamanho="sm" />
+                            <span>{banco.nome}</span>
+                          </div>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
               {errors.instituicao ? (
                 <p className="text-xs text-destructive">
                   {errors.instituicao.message}
@@ -214,13 +237,7 @@ export function PaginaContas() {
           <Card key={conta.id}>
             <CardHeader>
               <div className="flex items-center justify-between">
-                <div className="rounded-md border border-border/70 p-2 text-muted-foreground">
-                  {conta.tipo === "cartao_credito" ? (
-                    <IconCreditCard className="size-4" />
-                  ) : (
-                    <IconBuildingBank className="size-4" />
-                  )}
-                </div>
+                <LogoBanco instituicao={conta.instituicao} />
                 <Badge variant="secondary">{conta.tipo}</Badge>
               </div>
               <CardTitle>{conta.nome}</CardTitle>
@@ -296,9 +313,7 @@ export function PaginaContas() {
                 key={banco}
                 className="flex items-center gap-3 rounded-md border border-border/70 px-4 py-3"
               >
-                <div className="rounded-md bg-muted p-2">
-                  <IconWallet className="size-4 text-muted-foreground" />
-                </div>
+                <LogoBanco instituicao={banco} tamanho="sm" />
                 <div>
                   <p className="text-sm font-medium">{banco}</p>
                   <p className="text-xs text-muted-foreground">

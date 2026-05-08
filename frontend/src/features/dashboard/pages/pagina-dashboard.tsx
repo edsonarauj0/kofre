@@ -43,6 +43,7 @@ import {
 import { Progress } from "@/components/ui/progress"
 import { cn } from "@/lib/utils"
 import { dadosIniciais } from "@/shared/lib/dados-mock"
+import { LogoBanco } from "@/shared/components/logo-banco"
 import {
   formatarData,
   formatarMoeda,
@@ -591,7 +592,7 @@ export function PaginaDashboard() {
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                       <span
-                        className="size-2.5 rounded-full"
+                        className="size-2.5 rounded-md"
                         style={{ backgroundColor: cores[indice % cores.length] }}
                       />
                       <p className="text-sm font-medium">{item.categoria}</p>
@@ -629,11 +630,14 @@ export function PaginaDashboard() {
                 key={item.id}
                 className="flex items-center justify-between border border-border/70 px-4 py-3"
               >
-                <div>
-                  <p className="text-sm font-medium">{item.descricao}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {item.categoria} • {formatarData(item.data)} • {item.conta}
-                  </p>
+                <div className="flex items-center gap-3">
+                  <LogoBanco instituicao={item.contaInstituicao} tamanho="sm" />
+                  <div>
+                    <p className="text-sm font-medium">{item.descricao}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {item.categoria} • {formatarData(item.data)} • {item.conta}
+                    </p>
+                  </div>
                 </div>
                 <span
                   className={
@@ -742,8 +746,8 @@ export function PaginaDashboard() {
   return (
     <div className="space-y-6">
       <CabecalhoPagina
-        titulo="Dashboard principal"
-        descricao="Resumo mensal, gastos por categoria, metas e saude financeira em uma unica visao."
+        titulo=""
+        descricao=""
         acoes={
           <>
             <div className="flex flex-wrap items-center gap-2">

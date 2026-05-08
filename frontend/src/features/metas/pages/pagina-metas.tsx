@@ -18,11 +18,16 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
+import { LogoBanco } from "@/shared/components/logo-banco"
 import { dadosIniciais } from "@/shared/lib/dados-mock"
 import { formatarData, formatarMoeda } from "@/shared/lib/formatadores"
 import { CabecalhoPagina } from "@/shared/components/cabecalho-pagina"
 
 export function PaginaMetas() {
+  const contasPorNome = new Map(
+    dadosIniciais.contas.map((conta) => [conta.nome, conta])
+  )
+
   return (
     <div className="space-y-6">
       <CabecalhoPagina
@@ -96,6 +101,7 @@ export function PaginaMetas() {
         <CardContent className="space-y-4">
           {dadosIniciais.metas.map((meta) => {
             const percentual = (meta.valorAtual / meta.valorAlvo) * 100
+            const contaVinculada = contasPorNome.get(meta.conta)
             return (
               <div
                 key={meta.id}
@@ -104,10 +110,14 @@ export function PaginaMetas() {
                 <div className="mb-3 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
                   <div>
                     <p className="text-sm font-semibold">{meta.nome}</p>
-                    <p className="text-xs text-muted-foreground">
-                      Conta vinculada: {meta.conta} • Prazo{" "}
-                      {formatarData(meta.prazo)}
-                    </p>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      <span>Conta vinculada:</span>
+                      <div className="flex items-center gap-2">
+                        <LogoBanco instituicao={contaVinculada?.instituicao} tamanho="sm" />
+                        <span>{meta.conta}</span>
+                      </div>
+                      <span>• Prazo {formatarData(meta.prazo)}</span>
+                    </div>
                   </div>
                   <Badge variant="secondary">{meta.status}</Badge>
                 </div>
