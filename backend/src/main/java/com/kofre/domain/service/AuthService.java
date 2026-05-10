@@ -5,6 +5,7 @@ import com.kofre.application.dto.AuthDtos.LoginRequest;
 import com.kofre.application.dto.AuthDtos.RefreshTokenRequest;
 import com.kofre.application.dto.AuthDtos.TokenResponse;
 import com.kofre.application.dto.AuthDtos.UsuarioAutenticadoResponse;
+import com.kofre.application.dto.AuthDtos.AtualizarPreferenciasRequest;
 import com.kofre.domain.model.TokenAtualizacao;
 import com.kofre.domain.model.Usuario;
 import com.kofre.domain.repository.TokenAtualizacaoRepository;
@@ -33,6 +34,7 @@ public class AuthService {
     private final JwtProperties jwtProperties;
     private final HashTokenService hashTokenService;
     private final CacheSessaoService cacheSessaoService;
+    private final PerfilFinanceiroService perfilFinanceiroService;
 
     @Transactional
     public UsuarioAutenticadoResponse cadastrar(CadastroRequest request) {
@@ -46,6 +48,7 @@ public class AuthService {
         usuario.setEmail(request.email());
         usuario.setSenha(passwordEncoder.encode(request.senha()));
         usuario = usuarioRepository.save(usuario);
+        perfilFinanceiroService.inicializarPerfilPadrao(usuario);
 
         return new UsuarioAutenticadoResponse(
                 usuario.getId().toString(),
@@ -128,6 +131,23 @@ public class AuthService {
     public UsuarioAutenticadoResponse obterSessaoPorEmail(String email) {
         Usuario usuario = usuarioRepository.findByEmailAndExcluidoFalse(email)
                 .orElseThrow(() -> new RegraDeNegocioException("Usuário autenticado não encontrado"));
+
+        return new UsuarioAutenticadoResponse(
+                usuario.getId().toString(),
+                usuario.getNome(),
+                usuario.getEmail(),
+                usuario.getMoedaPadrao(),
+                usuario.getFusoHorario());
+    }
+
+    @Transactional
+    public UsuarioAutenticadoResponse atualizarPreferencias(String email, AtualizarPreferenciasRequest request) {
+        Usuario usuario = usuarioRepository.findByEmailAndExcluidoFalse(email)
+                .orElseThrow(() -> new RegraDeNegocioException("Usuário autenticado não encontrado"));
+
+        usuario.setMoedaPadrao(request.moedaPadrao().trim().toUpperCase());
+        usuario.setFusoHorario(request.fusoHorario().trim());
+        usuario = usuarioRepository.save(usuario);
 
         return new UsuarioAutenticadoResponse(
                 usuario.getId().toString(),

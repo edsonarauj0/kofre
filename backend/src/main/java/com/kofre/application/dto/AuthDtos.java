@@ -37,4 +37,9 @@ public final class AuthDtos {
             String moedaPadrao,
             String fusoHorario) {
     }
+
+    public record AtualizarPreferenciasRequest(
+            @NotBlank String moedaPadrao,
+            @NotBlank String fusoHorario) {
+    }
 }

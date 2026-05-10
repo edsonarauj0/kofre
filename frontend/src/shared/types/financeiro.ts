@@ -19,6 +19,12 @@ export interface Usuario {
   fusoHorario: string
 }
 
+export interface PerfilFinanceiro {
+  id: string
+  nome: string
+  padrao: boolean
+}
+
 export interface Conta {
   id: string
   nome: string
@@ -55,6 +61,20 @@ export interface Transacao {
   categoriaId?: string
   categoriaTipo?: "DESPESA" | "RECEITA" | "TRANSFERENCIA" | "INVESTIMENTO"
   categoriaGrupo?: string
+  valorOriginal?: number | null
+  compartilhada?: boolean
+  grupoCompartilhamentoId?: string | null
+  parcelada?: boolean
+  parcelaNumero?: number | null
+  parcelaTotal?: number | null
+  grupoParcelamentoId?: string | null
+  divisoes?: Array<{
+    id: string
+    nome: string
+    valor: number
+    perfilId?: string | null
+    perfilNome?: string | null
+  }>
 }
 
 export interface Orcamento {

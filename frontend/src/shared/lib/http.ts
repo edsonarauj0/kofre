@@ -1,5 +1,6 @@
-import axios from "axios"
+import axios, { AxiosHeaders } from "axios"
 import { limparSessao } from "@/shared/lib/auth-storage"
+import { obterPerfilFinanceiroAtivoId } from "@/shared/lib/perfil-financeiro-storage"
 
 const http = axios.create({
   baseURL: "/api/v1",
@@ -27,6 +28,20 @@ export async function garantirCsrfCookie() {
 
   await promessaCsrf
 }
+
+http.interceptors.request.use((config) => {
+  const perfilId = obterPerfilFinanceiroAtivoId()
+  const headers = AxiosHeaders.from(config.headers)
+
+  if (perfilId) {
+    headers.set("X-Kofre-Perfil-Id", perfilId)
+  } else {
+    headers.delete("X-Kofre-Perfil-Id")
+  }
+
+  config.headers = headers
+  return config
+})
 
 http.interceptors.response.use(
   (response) => response,

@@ -5,6 +5,8 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
 import { IconCreditCard, IconPlus } from "@tabler/icons-react"
 
+import { useAuth } from "@/app/auth"
+import { usePerfilFinanceiro } from "@/app/perfil-financeiro"
 import { criarContaApi, listarContasApi } from "@/features/contas/api/contas-api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -25,10 +27,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { dadosIniciais } from "@/shared/lib/dados-mock"
 import { LogoBanco } from "@/shared/components/logo-banco"
 import { bancosDisponiveis } from "@/shared/lib/bancos"
-import { formatarData, formatarMoeda } from "@/shared/lib/formatadores"
+import { obterDadosDoPerfilFinanceiro } from "@/shared/lib/dados-por-perfil"
+import { formatarData, formatarMoeda, obterSimboloMoeda } from "@/shared/lib/formatadores"
 import { CabecalhoPagina } from "@/shared/components/cabecalho-pagina"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 
@@ -42,11 +44,13 @@ const schemaConta = z.object({
 type FormularioConta = z.infer<typeof schemaConta>
 
 export function PaginaContas() {
+  const { moeda, nome, email } = useAuth()
+  const { perfilAtivo } = usePerfilFinanceiro()
   const [aberto, setAberto] = React.useState(false)
   const queryClient = useQueryClient()
   const [mensagemSucesso, setMensagemSucesso] = React.useState("")
   const [mensagemErro, setMensagemErro] = React.useState("")
-  const { cartoes } = dadosIniciais
+  const { cartoes } = obterDadosDoPerfilFinanceiro(perfilAtivo, nome, email)
   const contasQuery = useQuery({
     queryKey: ["contas"],
     queryFn: listarContasApi,
@@ -191,13 +195,21 @@ export function PaginaContas() {
               ) : null}
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs font-medium">Saldo inicial</Label>
-              <Input type="number" step="0.01" {...register("saldoAtual")} />
+              <Label className="text-xs font-medium">Saldo inicial em {moeda}</Label>
+              <Input
+                type="number"
+                step="0.01"
+                placeholder={`${obterSimboloMoeda(moeda)} 0,00`}
+                {...register("saldoAtual")}
+              />
               {errors.saldoAtual ? (
                 <p className="text-xs text-destructive">
                   {errors.saldoAtual.message}
                 </p>
               ) : null}
+              <p className="text-xs text-muted-foreground">
+                Os valores desta conta serao exibidos em {moeda}.
+              </p>
             </div>
             <div className="md:col-span-4">
               <Button disabled={isSubmitting}>

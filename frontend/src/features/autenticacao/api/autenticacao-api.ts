@@ -24,6 +24,11 @@ interface CadastroResponse {
   fusoHorario: string
 }
 
+interface PreferenciasRequest {
+  moedaPadrao: string
+  fusoHorario: string
+}
+
 export async function cadastroApi(payload: CadastroRequest) {
   await garantirCsrfCookie()
   const { data } = await http.post<CadastroResponse>(
@@ -52,5 +57,10 @@ export async function refreshApi() {
 
 export async function sessaoApi() {
   const { data } = await http.get<CadastroResponse>("/autenticacao/sessao")
+  return data
+}
+
+export async function atualizarPreferenciasApi(payload: PreferenciasRequest) {
+  const { data } = await http.put<CadastroResponse>("/autenticacao/preferencias", payload)
   return data
 }

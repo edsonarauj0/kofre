@@ -11,6 +11,7 @@ import {
   IconSparkles,
 } from "@tabler/icons-react"
 
+import { useAuth } from "@/app/auth"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -36,9 +37,10 @@ import { listarCategoriasApi, type CategoriaApi } from "@/features/transacoes/ap
 import { CabecalhoPagina } from "@/shared/components/cabecalho-pagina"
 import { LogoBanco } from "@/shared/components/logo-banco"
 import { extrairMensagemErroApi } from "@/shared/lib/api-error"
-import { formatarData, formatarMoeda } from "@/shared/lib/formatadores"
+import { formatarData, formatarMoeda, obterSimboloMoeda } from "@/shared/lib/formatadores"
 
 export function PaginaIa() {
+  const { moeda } = useAuth()
   const queryClient = useQueryClient()
   const [modalImportacaoAberto, setModalImportacaoAberto] = React.useState(false)
   const [modalRascunhoAberto, setModalRascunhoAberto] = React.useState(false)
@@ -419,10 +421,11 @@ export function PaginaIa() {
                                     </div>
 
                                     <div className="space-y-1.5">
-                                      <Label className="text-xs font-medium">Valor</Label>
+                                      <Label className="text-xs font-medium">Valor em {moeda}</Label>
                                       <Input
                                         step="0.01"
                                         type="number"
+                                        placeholder={`${obterSimboloMoeda(moeda)} 0,00`}
                                         value={item.valor}
                                         onChange={(event) => {
                                           atualizarItem(item.id, (atual) => ({

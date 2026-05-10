@@ -29,6 +29,7 @@ import {
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { ConfirmActionDialog } from "@/components/confirm-action-dialog"
 import { Card, CardContent } from "@/components/ui/card"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
@@ -91,6 +92,10 @@ type GrupoEditando = {
   grupoNovo: string
   ocultarRelatorios: boolean
 }
+
+type ConfirmacaoExclusao =
+  | { tipo: "categoria"; id: string; nome: string }
+  | { tipo: "grupo"; id: string; nome: string }
 
 const formularioPadrao: FormularioCategoria = {
   nome: "",
@@ -298,6 +303,8 @@ export function PaginaCategoria() {
   const [categoriaEditando, setCategoriaEditando] = React.useState<CategoriaApi | null>(null)
   const [grupoEditando, setGrupoEditando] = React.useState<GrupoEditando | null>(null)
   const [mensagemErro, setMensagemErro] = React.useState<string | null>(null)
+  const [confirmacaoExclusao, setConfirmacaoExclusao] =
+    React.useState<ConfirmacaoExclusao | null>(null)
 
   const categoriasQuery = useQuery({
     queryKey: ["categorias", "pagina"],
@@ -501,6 +508,21 @@ export function PaginaCategoria() {
       grupoAtual: grupoEditando.grupoAtual,
       grupoNovo: grupoEditando.grupoNovo.trim(),
     })
+  }
+
+  const confirmarExclusao = async () => {
+    if (!confirmacaoExclusao) {
+      return
+    }
+
+    if (confirmacaoExclusao.tipo === "categoria") {
+      await excluirCategoriaMutation.mutateAsync(confirmacaoExclusao.id)
+      setConfirmacaoExclusao(null)
+      return
+    }
+
+    await excluirGrupoMutation.mutateAsync(confirmacaoExclusao.id)
+    setConfirmacaoExclusao(null)
   }
 
   const renderEditorCategoria = () => (
@@ -798,7 +820,11 @@ export function PaginaCategoria() {
                       return
                     }
 
-                    void excluirCategoriaMutation.mutateAsync(categoriaEditando.id)
+                    setConfirmacaoExclusao({
+                      tipo: "categoria",
+                      id: categoriaEditando.id,
+                      nome: categoriaEditando.nome,
+                    })
                   }}
                 >
                   <IconTrash />
@@ -824,7 +850,13 @@ export function PaginaCategoria() {
                 {categoriaEditando ? (
                   <Button
                     variant="outline"
-                    onClick={() => void excluirCategoriaMutation.mutateAsync(categoriaEditando.id)}
+                    onClick={() =>
+                      setConfirmacaoExclusao({
+                        tipo: "categoria",
+                        id: categoriaEditando.id,
+                        nome: categoriaEditando.nome,
+                      })
+                    }
                   >
                     Excluir
                   </Button>
@@ -917,7 +949,11 @@ export function PaginaCategoria() {
                   <Button
                     variant="outline"
                     onClick={() =>
-                      void excluirGrupoMutation.mutateAsync(grupoEditando.grupoAtual)
+                      setConfirmacaoExclusao({
+                        tipo: "grupo",
+                        id: grupoEditando.grupoAtual,
+                        nome: grupoEditando.grupoAtual,
+                      })
                     }
                   >
                     Excluir grupo
@@ -935,6 +971,46 @@ export function PaginaCategoria() {
           </SheetFooter>
         </SheetContent>
       </Sheet>
+
+      <ConfirmActionDialog
+        open={Boolean(confirmacaoExclusao)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setConfirmacaoExclusao(null)
+          }
+        }}
+        title={
+          confirmacaoExclusao?.tipo === "grupo"
+            ? "Excluir grupo"
+            : "Excluir categoria"
+        }
+        description={
+          confirmacaoExclusao?.tipo === "grupo"
+            ? "Essa acao remove o grupo selecionado. Use com cuidado, pois impacta as categorias relacionadas."
+            : "Essa acao remove a categoria selecionada. Use com cuidado, pois ela deixara de aparecer nos fluxos de classificacao."
+        }
+        confirmLabel={
+          confirmacaoExclusao?.tipo === "grupo"
+            ? excluirGrupoMutation.isPending
+              ? "Excluindo..."
+              : "Excluir grupo"
+            : excluirCategoriaMutation.isPending
+              ? "Excluindo..."
+              : "Excluir categoria"
+        }
+        loading={
+          confirmacaoExclusao?.tipo === "grupo"
+            ? excluirGrupoMutation.isPending
+            : excluirCategoriaMutation.isPending
+        }
+        onConfirm={confirmarExclusao}
+      >
+        {confirmacaoExclusao ? (
+          <div className="rounded-md border border-border/70 bg-muted/20 p-4">
+            <p className="font-medium">{confirmacaoExclusao.nome}</p>
+          </div>
+        ) : null}
+      </ConfirmActionDialog>
 
       {mensagemErro ? (
         <Card className="rounded-md border-destructive/25">
@@ -1163,7 +1239,13 @@ export function PaginaCategoria() {
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
                           variant="destructive"
-                          onClick={() => void excluirGrupoMutation.mutateAsync(grupo.titulo)}
+                          onClick={() =>
+                            setConfirmacaoExclusao({
+                              tipo: "grupo",
+                              id: grupo.titulo,
+                              nome: grupo.titulo,
+                            })
+                          }
                         >
                           <IconTrash />
                           Excluir grupo
@@ -1258,7 +1340,13 @@ export function PaginaCategoria() {
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
                               variant="destructive"
-                              onClick={() => void excluirCategoriaMutation.mutateAsync(categoria.id)}
+                              onClick={() =>
+                                setConfirmacaoExclusao({
+                                  tipo: "categoria",
+                                  id: categoria.id,
+                                  nome: categoria.nome,
+                                })
+                              }
                             >
                               <IconTrash />
                               Excluir categoria

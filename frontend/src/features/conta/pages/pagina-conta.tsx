@@ -1,3 +1,4 @@
+import * as React from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   IconBrandTelegram,
@@ -13,6 +14,7 @@ import {
 } from "@/features/telegram/api/telegram-api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { ConfirmActionDialog } from "@/components/confirm-action-dialog"
 import {
   Card,
   CardContent,
@@ -26,6 +28,7 @@ import { CabecalhoPagina } from "@/shared/components/cabecalho-pagina"
 
 export function PaginaConta() {
   const queryClient = useQueryClient()
+  const [confirmacaoDesvincularAberta, setConfirmacaoDesvincularAberta] = React.useState(false)
   const statusTelegramQuery = useQuery({
     queryKey: ["telegram-status"],
     queryFn: consultarStatusTelegramApi,
@@ -140,7 +143,7 @@ export function PaginaConta() {
               ) : null}
               <Button
                 variant="outline"
-                onClick={() => void desvincularMutation.mutateAsync()}
+                onClick={() => setConfirmacaoDesvincularAberta(true)}
                 disabled={!status?.vinculado || desvincularMutation.isPending}
               >
                 Desvincular Telegram
@@ -224,6 +227,19 @@ export function PaginaConta() {
           </CardContent>
         </Card>
       </section>
+
+      <ConfirmActionDialog
+        open={confirmacaoDesvincularAberta}
+        onOpenChange={setConfirmacaoDesvincularAberta}
+        title="Desvincular Telegram"
+        description="Essa acao encerra o vinculo atual com o Telegram e remove a sessao ativa."
+        confirmLabel={desvincularMutation.isPending ? "Desvinculando..." : "Desvincular"}
+        loading={desvincularMutation.isPending}
+        onConfirm={async () => {
+          await desvincularMutation.mutateAsync()
+          setConfirmacaoDesvincularAberta(false)
+        }}
+      />
     </div>
   )
 }

@@ -4,6 +4,7 @@ import jakarta.validation.ConstraintViolationException;
 import java.net.URI;
 import java.util.HashMap;
 import java.util.Map;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.access.AccessDeniedException;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
+@Slf4j
 public class ManipuladorGlobalException {
 
     @ExceptionHandler(RecursoNaoEncontradoException.class)
@@ -64,6 +66,7 @@ public class ManipuladorGlobalException {
 
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleGeneric(Exception ex) {
+        log.error("Erro interno não tratado", ex);
         return criarProblemDetail(
                 HttpStatus.INTERNAL_SERVER_ERROR,
                 "Erro interno",

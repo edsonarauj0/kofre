@@ -224,9 +224,11 @@ public class TelegramEventProcessorService {
                     dataBase.plusMonths(numeroParcela - 1L),
                     observacao,
                     alvo.getConta().getId().toString(),
-                    categoria.getId().toString());
+                    categoria.getId().toString(),
+                    null,
+                    null);
 
-            atualizadas.add(transacaoService.atualizar(usuario.getId(), alvo.getId(), request));
+            atualizadas.add(transacaoService.atualizar(usuario.getId(), null, alvo.getId(), request));
         }
 
         metadata.put("processorStatus", "processed");
@@ -253,7 +255,7 @@ public class TelegramEventProcessorService {
             throw new RegraDeNegocioException("Nenhuma transacao correspondente encontrada para excluir");
         }
 
-        alvos.forEach(transacao -> transacaoService.excluir(usuario.getId(), transacao.getId()));
+        alvos.forEach(transacao -> transacaoService.excluir(usuario.getId(), null, transacao.getId()));
 
         metadata.put("processorStatus", "processed");
         metadata.put("processorReason", "transaction_deleted");
@@ -337,9 +339,11 @@ public class TelegramEventProcessorService {
                     dataBase.plusMonths(indice - 1L),
                     observacaoParcela,
                     conta.getId().toString(),
-                    categoria.getId().toString());
+                    categoria.getId().toString(),
+                    null,
+                    null);
 
-            criadas.add(transacaoService.criar(usuario.getId(), request));
+            criadas.add(transacaoService.criar(usuario.getId(), null, request));
         }
 
         return criadas;

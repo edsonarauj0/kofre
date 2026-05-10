@@ -43,4 +43,8 @@ public class Categoria extends EntidadeAuditavel {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "usuario_id", nullable = false)
     private Usuario usuario;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "perfil_financeiro_id")
+    private PerfilFinanceiro perfilFinanceiro;
 }

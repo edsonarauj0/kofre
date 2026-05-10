@@ -12,6 +12,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
@@ -29,16 +30,18 @@ public class FaturaCartaoController extends BaseController {
     @Operation(summary = "Analisar PDF da fatura e montar prévia editável")
     public AnaliseFaturaResponse analisar(
             Authentication authentication,
+            @RequestHeader(value = "X-Kofre-Perfil-Id", required = false) String perfilId,
             @RequestPart("arquivo") MultipartFile arquivo,
             @RequestPart("contaId") String contaId) {
-        return faturaCartaoImportacaoService.analisar(obterUsuarioId(authentication), contaId, arquivo);
+        return faturaCartaoImportacaoService.analisar(obterUsuarioId(authentication), perfilId, contaId, arquivo);
     }
 
     @PostMapping("/processar")
     @Operation(summary = "Processar os lançamentos aprovados da fatura")
     public ProcessarFaturaResponse processar(
             Authentication authentication,
+            @RequestHeader(value = "X-Kofre-Perfil-Id", required = false) String perfilId,
             @RequestBody @Valid ProcessarFaturaRequest request) {
-        return faturaCartaoImportacaoService.processar(obterUsuarioId(authentication), request);
+        return faturaCartaoImportacaoService.processar(obterUsuarioId(authentication), perfilId, request);
     }
 }

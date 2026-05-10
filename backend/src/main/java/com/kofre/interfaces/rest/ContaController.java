@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -32,8 +33,10 @@ public class ContaController extends BaseController {
 
     @GetMapping
     @Operation(summary = "Listar contas do usuário autenticado")
-    public List<ContaResponse> listar(Authentication authentication) {
-        return contaService.listar(obterUsuarioId(authentication))
+    public List<ContaResponse> listar(
+            Authentication authentication,
+            @RequestHeader(value = "X-Kofre-Perfil-Id", required = false) String perfilId) {
+        return contaService.listar(obterUsuarioId(authentication), perfilId)
                 .stream()
                 .map(contaMapper::toResponse)
                 .toList();
@@ -42,14 +45,20 @@ public class ContaController extends BaseController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Criar conta")
-    public ContaResponse criar(Authentication authentication, @RequestBody @Valid ContaRequest request) {
-        return contaMapper.toResponse(contaService.criar(obterUsuarioId(authentication), request));
+    public ContaResponse criar(
+            Authentication authentication,
+            @RequestHeader(value = "X-Kofre-Perfil-Id", required = false) String perfilId,
+            @RequestBody @Valid ContaRequest request) {
+        return contaMapper.toResponse(contaService.criar(obterUsuarioId(authentication), perfilId, request));
     }
 
     @DeleteMapping("/{contaId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "Excluir conta por soft delete")
-    public void excluir(Authentication authentication, @PathVariable UUID contaId) {
-        contaService.excluir(obterUsuarioId(authentication), contaId);
+    public void excluir(
+            Authentication authentication,
+            @RequestHeader(value = "X-Kofre-Perfil-Id", required = false) String perfilId,
+            @PathVariable UUID contaId) {
+        contaService.excluir(obterUsuarioId(authentication), perfilId, contaId);
     }
 }

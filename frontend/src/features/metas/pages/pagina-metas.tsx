@@ -9,6 +9,8 @@ import {
 } from "recharts"
 import { IconAward, IconTargetArrow } from "@tabler/icons-react"
 
+import { useAuth } from "@/app/auth"
+import { usePerfilFinanceiro } from "@/app/perfil-financeiro"
 import { Badge } from "@/components/ui/badge"
 import {
   Card,
@@ -19,13 +21,16 @@ import {
 } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
 import { LogoBanco } from "@/shared/components/logo-banco"
-import { dadosIniciais } from "@/shared/lib/dados-mock"
+import { obterDadosDoPerfilFinanceiro } from "@/shared/lib/dados-por-perfil"
 import { formatarData, formatarMoeda } from "@/shared/lib/formatadores"
 import { CabecalhoPagina } from "@/shared/components/cabecalho-pagina"
 
 export function PaginaMetas() {
+  const { nome, email } = useAuth()
+  const { perfilAtivo } = usePerfilFinanceiro()
+  const dadosPerfil = obterDadosDoPerfilFinanceiro(perfilAtivo, nome, email)
   const contasPorNome = new Map(
-    dadosIniciais.contas.map((conta) => [conta.nome, conta])
+    dadosPerfil.contas.map((conta) => [conta.nome, conta])
   )
 
   return (
@@ -46,7 +51,7 @@ export function PaginaMetas() {
           <CardContent className="h-80">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
-                data={dadosIniciais.metas.map((meta) => ({
+                data={dadosPerfil.metas.map((meta) => ({
                   nome: meta.nome,
                   atual: meta.valorAtual,
                   alvo: meta.valorAlvo,
@@ -99,7 +104,7 @@ export function PaginaMetas() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {dadosIniciais.metas.map((meta) => {
+          {dadosPerfil.metas.map((meta) => {
             const percentual = (meta.valorAtual / meta.valorAlvo) * 100
             const contaVinculada = contasPorNome.get(meta.conta)
             return (
@@ -131,6 +136,11 @@ export function PaginaMetas() {
               </div>
             )
           })}
+          {dadosPerfil.metas.length === 0 ? (
+            <div className="rounded-md border border-border/70 p-4 text-sm text-muted-foreground">
+              Este perfil ainda nao possui metas cadastradas.
+            </div>
+          ) : null}
         </CardContent>
       </Card>
     </div>

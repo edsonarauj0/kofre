@@ -1,11 +1,16 @@
 import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
 import {
+  Bar,
+  BarChart,
   Cell,
+  CartesianGrid,
   Line,
   LineChart,
+  Legend,
   Pie,
   PieChart,
+  ReferenceArea,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -13,7 +18,10 @@ import {
 } from "recharts"
 import {
   IconAdjustmentsHorizontal,
+  IconAlertTriangle,
   IconArrowDownRight,
+  IconBulb,
+  IconCalendarStats,
   IconChevronDown,
   IconChevronUp,
   IconCreditCard,
@@ -23,10 +31,13 @@ import {
   IconGripVertical,
   IconLayoutDashboard,
   IconPigMoney,
+  IconTrendingDown,
   IconWallet,
 } from "@tabler/icons-react"
 
 import { listarContasApi } from "@/features/contas/api/contas-api"
+import { useAuth } from "@/app/auth"
+import { usePerfilFinanceiro } from "@/app/perfil-financeiro"
 import {
   listarCategoriasApi,
   listarTransacoesApi,
@@ -41,9 +52,16 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { cn } from "@/lib/utils"
-import { dadosIniciais } from "@/shared/lib/dados-mock"
 import { LogoBanco } from "@/shared/components/logo-banco"
+import { obterDadosDoPerfilFinanceiro } from "@/shared/lib/dados-por-perfil"
 import {
   formatarData,
   formatarMoeda,
@@ -66,11 +84,16 @@ const CHAVE_LOCAL_STORAGE_DASHBOARD = "kofre.dashboard.widgets.v2"
 type FiltroDashboard = "TODOS" | "GERAL" | "ANALISE" | "PLANEJAMENTO" | "MOVIMENTO"
 type CategoriaWidget = "GERAL" | "ANALISE" | "PLANEJAMENTO" | "MOVIMENTO"
 type TamanhoWidget = "P" | "M" | "G" | "XL"
+type HorizonteFuturo = "3" | "6" | "12"
 type WidgetId =
   | "saldo-contas"
   | "faturas-cartao"
   | "despesas-mes"
+  | "parcelas-futuras"
+  | "gastos-futuros"
+  | "compromissos-futuros"
   | "saude-financeira"
+  | "insights-projecao"
   | "evolucao-saldo"
   | "distribuicao-gastos"
   | "transacoes-recentes"
@@ -104,7 +127,11 @@ const configuracaoWidgetPadrao: ConfiguracaoWidget[] = [
   { id: "saldo-contas", visivel: true, tamanho: "M" },
   { id: "faturas-cartao", visivel: true, tamanho: "M" },
   { id: "despesas-mes", visivel: true, tamanho: "M" },
+  { id: "parcelas-futuras", visivel: true, tamanho: "M" },
+  { id: "gastos-futuros", visivel: true, tamanho: "G" },
+  { id: "compromissos-futuros", visivel: true, tamanho: "M" },
   { id: "saude-financeira", visivel: true, tamanho: "M" },
+  { id: "insights-projecao", visivel: true, tamanho: "G" },
   { id: "evolucao-saldo", visivel: true, tamanho: "XL" },
   { id: "distribuicao-gastos", visivel: true, tamanho: "G" },
   { id: "transacoes-recentes", visivel: true, tamanho: "G" },
@@ -119,6 +146,31 @@ function obterDataLocal(dataIso: string) {
 
 function obterNomeMesAtual() {
   return new Intl.DateTimeFormat("pt-BR", { month: "long" }).format(new Date())
+}
+
+function obterInicioMes(data: Date) {
+  return new Date(data.getFullYear(), data.getMonth(), 1)
+}
+
+function adicionarMes(data: Date, quantidade: number) {
+  return new Date(data.getFullYear(), data.getMonth() + quantidade, 1)
+}
+
+function obterChaveMes(data: Date) {
+  return `${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, "0")}`
+}
+
+function formatarRotuloMes(data: Date) {
+  return new Intl.DateTimeFormat("pt-BR", {
+    month: "short",
+    year: "2-digit",
+  })
+    .format(data)
+    .replace(".", "")
+}
+
+function calcularFluxoLiquido(valor: number, tipo: "receita" | "despesa" | "transferencia") {
+  return tipo === "receita" ? valor : -valor
 }
 
 function classNameTamanhoWidget(tamanho: TamanhoWidget) {
@@ -192,7 +244,10 @@ function CardWidget({
 }
 
 export function PaginaDashboard() {
+  const { nome, email } = useAuth()
+  const { perfilAtivo } = usePerfilFinanceiro()
   const [filtroAtivo, setFiltroAtivo] = React.useState<FiltroDashboard>("TODOS")
+  const [horizonteFuturo, setHorizonteFuturo] = React.useState<HorizonteFuturo>("6")
   const [customizacaoAberta, setCustomizacaoAberta] = React.useState(false)
   const [configuracaoWidgets, setConfiguracaoWidgets] =
     React.useState<ConfiguracaoWidget[]>(configuracaoWidgetPadrao)
@@ -216,16 +271,18 @@ export function PaginaDashboard() {
     enabled: Boolean(contasQuery.data && categoriasQuery.data),
   })
 
+  const dadosPerfil = obterDadosDoPerfilFinanceiro(perfilAtivo, nome, email)
   const { metas, orcamentos, saude, serieMensal, gastosPorCategoria, cartoes: cartoesMock } =
-    dadosIniciais
-  const contas = contasQuery.data ?? dadosIniciais.contas
-  const transacoes = transacoesQuery.data ?? dadosIniciais.transacoes
+    dadosPerfil
+  const contas = contasQuery.data ?? dadosPerfil.contas
+  const transacoes = transacoesQuery.data ?? dadosPerfil.transacoes
   const cartoes = cartoesMock
 
   const agora = new Date()
   const mesAtual = agora.getMonth()
   const anoAtual = agora.getFullYear()
   const nomeMesAtual = obterNomeMesAtual()
+  const hoje = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate())
 
   const transacoesDoMes = transacoes.filter((item) => {
     const data = obterDataLocal(item.data)
@@ -247,6 +304,310 @@ export function PaginaDashboard() {
   const cartaoProximoVencimento = [...cartoes].sort(
     (a, b) => new Date(a.vencimento).getTime() - new Date(b.vencimento).getTime()
   )[0]
+  const parcelasFuturas = transacoes
+    .filter((item) => item.parcelada && obterDataLocal(item.data).getTime() > hoje.getTime())
+    .sort((a, b) => obterDataLocal(a.data).getTime() - obterDataLocal(b.data).getTime())
+  const totalParcelasFuturas = parcelasFuturas.reduce((total, item) => total + item.valor, 0)
+  const quantidadeMesesFuturos = Number(horizonteFuturo)
+
+  const serieEvolucao = React.useMemo(() => {
+    const baseHistorica = serieMensal.slice(-12)
+    if (baseHistorica.length === 0) {
+      return []
+    }
+
+    const mesAtualBase = obterInicioMes(new Date(anoAtual, mesAtual, 1))
+    const primeiroMesHistorico = adicionarMes(
+      mesAtualBase,
+      -(baseHistorica.length - 1)
+    )
+
+    const historico = baseHistorica.map((item, indice) => {
+      const dataMes = adicionarMes(primeiroMesHistorico, indice)
+      return {
+        chave: obterChaveMes(dataMes),
+        dataMes,
+        mes: formatarRotuloMes(dataMes),
+        saldoHistorico:
+          indice === baseHistorica.length - 1 && transacoesQuery.data
+            ? saldoEmConta
+            : item.saldo,
+        saldoProjetado: null as number | null,
+        receitas: item.receitas,
+        despesas: item.despesas,
+        futuro: false,
+      }
+    })
+
+    const movimentosFuturos = new Map<
+      string,
+      { receitas: number; despesas: number; liquido: number }
+    >()
+
+    transacoes
+      .filter((item) => obterInicioMes(obterDataLocal(item.data)).getTime() > mesAtualBase.getTime())
+      .forEach((item) => {
+        const dataMes = obterInicioMes(obterDataLocal(item.data))
+        const chaveMes = obterChaveMes(dataMes)
+        const acumulado = movimentosFuturos.get(chaveMes) ?? {
+          receitas: 0,
+          despesas: 0,
+          liquido: 0,
+        }
+
+        const liquido = calcularFluxoLiquido(item.valor, item.tipo)
+        movimentosFuturos.set(chaveMes, {
+          receitas:
+            item.tipo === "receita" ? acumulado.receitas + item.valor : acumulado.receitas,
+          despesas:
+            item.tipo !== "receita" ? acumulado.despesas + item.valor : acumulado.despesas,
+          liquido: acumulado.liquido + liquido,
+        })
+      })
+
+    let saldoProjetado = historico.at(-1)?.saldoHistorico ?? saldoEmConta
+    const futuros = Array.from({ length: quantidadeMesesFuturos }, (_, indice) => {
+      const dataMes = adicionarMes(mesAtualBase, indice + 1)
+      const chaveMes = obterChaveMes(dataMes)
+      const movimentoMes = movimentosFuturos.get(chaveMes) ?? {
+        receitas: 0,
+        despesas: 0,
+        liquido: 0,
+      }
+
+      saldoProjetado += movimentoMes.liquido
+
+      return {
+        chave: chaveMes,
+        dataMes,
+        mes: formatarRotuloMes(dataMes),
+        saldoHistorico: null as number | null,
+        saldoProjetado,
+        receitas: movimentoMes.receitas,
+        despesas: movimentoMes.despesas,
+        futuro: true,
+      }
+    })
+
+    if (historico.length > 0) {
+      historico[historico.length - 1] = {
+        ...historico[historico.length - 1],
+        saldoProjetado: historico[historico.length - 1].saldoHistorico,
+      }
+    }
+
+    return [...historico, ...futuros]
+  }, [
+    anoAtual,
+    mesAtual,
+    quantidadeMesesFuturos,
+    saldoEmConta,
+    serieMensal,
+    transacoes,
+    transacoesQuery.data,
+  ])
+
+  const mesesFuturosNoGrafico = serieEvolucao.filter((item) => item.futuro)
+  const ultimoPontoHistorico =
+    [...serieEvolucao].reverse().find((item) => !item.futuro) ?? null
+  const saldoProjetadoFinal =
+    mesesFuturosNoGrafico.at(-1)?.saldoProjetado ?? ultimoPontoHistorico?.saldoHistorico ?? saldoEmConta
+  const melhorMesHistorico =
+    serieEvolucao
+      .filter((item) => !item.futuro)
+      .reduce<(typeof serieEvolucao)[number] | null>(
+        (melhor, atual) =>
+          !melhor || (atual.saldoHistorico ?? 0) > (melhor.saldoHistorico ?? 0)
+            ? atual
+            : melhor,
+        null
+      ) ?? ultimoPontoHistorico
+  const tendenciaProjetada =
+    saldoProjetadoFinal > (ultimoPontoHistorico?.saldoHistorico ?? saldoEmConta)
+      ? "Alta prevista"
+      : saldoProjetadoFinal < (ultimoPontoHistorico?.saldoHistorico ?? saldoEmConta)
+        ? "Pressao futura"
+        : "Estabilidade"
+
+  const parcelasAgrupadasPorMes = React.useMemo(() => {
+    const agrupadas = new Map<string, { mes: string; valor: number; quantidade: number }>()
+    parcelasFuturas.forEach((item) => {
+      const dataMes = obterInicioMes(obterDataLocal(item.data))
+      const chaveMes = obterChaveMes(dataMes)
+      const acumulado = agrupadas.get(chaveMes) ?? {
+        mes: formatarRotuloMes(dataMes),
+        valor: 0,
+        quantidade: 0,
+      }
+
+      agrupadas.set(chaveMes, {
+        mes: formatarRotuloMes(dataMes),
+        valor: acumulado.valor + item.valor,
+        quantidade: acumulado.quantidade + 1,
+      })
+    })
+
+    return Array.from(agrupadas.values()).slice(0, quantidadeMesesFuturos)
+  }, [parcelasFuturas, quantidadeMesesFuturos])
+
+  const movimentosFuturosPorMes = React.useMemo(() => {
+    const base = Array.from({ length: quantidadeMesesFuturos }, (_, indice) => {
+      const dataMes = adicionarMes(obterInicioMes(hoje), indice + 1)
+      return {
+        chave: obterChaveMes(dataMes),
+        dataMes,
+        mes: formatarRotuloMes(dataMes),
+        receitas: 0,
+        despesas: 0,
+        liquido: 0,
+        parcelas: 0,
+        lancamentos: 0,
+        categorias: new Map<string, number>(),
+      }
+    })
+
+    const mapa = new Map(base.map((item) => [item.chave, item]))
+
+    transacoes
+      .filter((item) => obterInicioMes(obterDataLocal(item.data)).getTime() > obterInicioMes(hoje).getTime())
+      .forEach((item) => {
+        const dataMes = obterInicioMes(obterDataLocal(item.data))
+        const chaveMes = obterChaveMes(dataMes)
+        const alvo = mapa.get(chaveMes)
+
+        if (!alvo) {
+          return
+        }
+
+        alvo.lancamentos += 1
+        alvo.liquido += calcularFluxoLiquido(item.valor, item.tipo)
+        if (item.tipo === "receita") {
+          alvo.receitas += item.valor
+        } else {
+          alvo.despesas += item.valor
+        }
+        if (item.parcelada) {
+          alvo.parcelas += 1
+        }
+
+        const chaveCategoria = item.categoria || "Sem categoria"
+        alvo.categorias.set(
+          chaveCategoria,
+          (alvo.categorias.get(chaveCategoria) ?? 0) + item.valor
+        )
+      })
+
+    return base.map((item) => {
+      const maiorCategoria =
+        Array.from(item.categorias.entries()).sort((a, b) => b[1] - a[1])[0] ?? null
+
+      return {
+        mes: item.mes,
+        receitas: item.receitas,
+        despesas: item.despesas,
+        liquido: item.liquido,
+        parcelas: item.parcelas,
+        lancamentos: item.lancamentos,
+        maiorCategoria: maiorCategoria?.[0] ?? "Sem compromisso",
+        valorMaiorCategoria: maiorCategoria?.[1] ?? 0,
+      }
+    })
+  }, [hoje, quantidadeMesesFuturos, transacoes])
+
+  const mesMaiorPressaoFutura =
+    movimentosFuturosPorMes.reduce<(typeof movimentosFuturosPorMes)[number] | null>(
+      (maior, atual) => (!maior || atual.despesas > maior.despesas ? atual : maior),
+      null
+    ) ?? null
+
+  const proximoMesProjetado = movimentosFuturosPorMes[0] ?? null
+
+  const insightsProjecao = React.useMemo(() => {
+    const lista: Array<{
+      id: string
+      nivel: "positivo" | "atencao" | "critico"
+      titulo: string
+      descricao: string
+    }> = []
+
+    if (proximoMesProjetado && proximoMesProjetado.despesas > 0) {
+      const diferenca = proximoMesProjetado.despesas - despesas
+      lista.push({
+        id: "proximo-mes",
+        nivel: diferenca > 0 ? "atencao" : "positivo",
+        titulo:
+          diferenca > 0
+            ? "Proximo mes mais carregado"
+            : "Proximo mes sob controle",
+        descricao:
+          diferenca > 0
+            ? `O proximo mes projeta ${formatarMoeda(proximoMesProjetado.despesas)}, ${formatarMoeda(
+                Math.abs(diferenca)
+              )} acima das despesas do mes atual.`
+            : `O proximo mes projeta ${formatarMoeda(proximoMesProjetado.despesas)}, abaixo do gasto atual em ${formatarMoeda(
+                Math.abs(diferenca)
+              )}.`,
+      })
+    }
+
+    if (mesMaiorPressaoFutura && mesMaiorPressaoFutura.despesas > 0) {
+      lista.push({
+        id: "mes-pressao",
+        nivel: mesMaiorPressaoFutura.despesas > despesas ? "critico" : "atencao",
+        titulo: `Maior pressao em ${mesMaiorPressaoFutura.mes}`,
+        descricao: `${mesMaiorPressaoFutura.mes} concentra ${formatarMoeda(
+          mesMaiorPressaoFutura.despesas
+        )} em saidas, com destaque para ${mesMaiorPressaoFutura.maiorCategoria}.`,
+      })
+    }
+
+    if (saldoProjetadoFinal < (ultimoPontoHistorico?.saldoHistorico ?? saldoEmConta)) {
+      lista.push({
+        id: "queda-saldo",
+        nivel: "critico",
+        titulo: "Saldo projetado em queda",
+        descricao: `No horizonte selecionado, o saldo projetado cai para ${formatarMoeda(
+          saldoProjetadoFinal
+        )}. Vale revisar parcelas e compromissos dos proximos meses.`,
+      })
+    }
+
+    const mesSemReceita = movimentosFuturosPorMes.find(
+      (item) => item.receitas === 0 && item.despesas > 0
+    )
+    if (mesSemReceita) {
+      lista.push({
+        id: "sem-receita",
+        nivel: "atencao",
+        titulo: `${mesSemReceita.mes} sem receita prevista`,
+        descricao: `Ha ${formatarMoeda(
+          mesSemReceita.despesas
+        )} em gastos previstos sem entrada mapeada no mesmo mes.`,
+      })
+    }
+
+    if (lista.length === 0) {
+      return [
+        {
+          id: "equilibrio",
+          nivel: "positivo" as const,
+          titulo: "Cenario futuro equilibrado",
+          descricao:
+            "Os proximos meses nao mostram concentracao forte de gastos nem pressao relevante sobre o saldo projetado.",
+        },
+      ]
+    }
+
+    return lista.slice(0, 4)
+  }, [
+    despesas,
+    mesMaiorPressaoFutura,
+    movimentosFuturosPorMes,
+    proximoMesProjetado,
+    saldoEmConta,
+    saldoProjetadoFinal,
+    ultimoPontoHistorico?.saldoHistorico,
+  ])
 
   React.useEffect(() => {
     if (typeof window === "undefined") {
@@ -464,6 +825,184 @@ export function PaginaDashboard() {
         />
       ),
     },
+    "parcelas-futuras": {
+      id: "parcelas-futuras",
+      titulo: "Parcelas futuras",
+      descricao: "Compromissos parcelados que ainda vao entrar",
+      categoria: "MOVIMENTO",
+      tamanhosDisponiveis: ["M", "G", "XL"],
+      render: () => (
+        <CardWidget
+          titulo="Parcelas futuras"
+          descricao="Visibilidade das proximas parcelas previstas para os meses seguintes."
+          acoes={
+            <div className="flex items-center gap-2">
+              <Badge variant="outline">{parcelasFuturas.length} lancamentos</Badge>
+              <Badge variant="secondary">{horizonteFuturo} meses</Badge>
+            </div>
+          }
+        >
+          <div className="mb-4 grid gap-3 md:grid-cols-2">
+            <div className="border border-border/60 bg-muted/20 p-3">
+              <p className="text-xs text-muted-foreground">Total futuro</p>
+              <p className="mt-1 text-lg font-semibold">
+                {formatarMoeda(totalParcelasFuturas)}
+              </p>
+            </div>
+            <div className="border border-border/60 bg-muted/20 p-3">
+              <p className="text-xs text-muted-foreground">Proxima parcela</p>
+              <p className="mt-1 text-lg font-semibold">
+                {parcelasFuturas[0] ? formatarData(parcelasFuturas[0].data) : "-"}
+              </p>
+            </div>
+          </div>
+
+          {parcelasAgrupadasPorMes.length > 0 ? (
+            <div className="mb-4 grid gap-3 md:grid-cols-3">
+              {parcelasAgrupadasPorMes.map((item) => (
+                <div key={item.mes} className="border border-border/60 bg-background p-3">
+                  <p className="text-xs text-muted-foreground">{item.mes}</p>
+                  <p className="mt-1 text-base font-semibold">{formatarMoeda(item.valor)}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {item.quantidade} parcela(s)
+                  </p>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {parcelasFuturas.length === 0 ? (
+            <div className="border border-border/60 bg-muted/10 p-4 text-sm text-muted-foreground">
+              Nenhuma parcela futura identificada para o perfil atual.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {parcelasFuturas.slice(0, 6).map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-3 border border-border/60 px-4 py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{item.descricao}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {item.parcelaNumero}/{item.parcelaTotal} • {formatarData(item.data)} •{" "}
+                      {item.conta}
+                    </p>
+                  </div>
+                  <span className="text-sm font-semibold">
+                    {formatarMoeda(item.valor)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardWidget>
+      ),
+    },
+    "gastos-futuros": {
+      id: "gastos-futuros",
+      titulo: "Gastos futuros por mes",
+      descricao: "Saidas e entradas previstas no horizonte selecionado",
+      categoria: "MOVIMENTO",
+      tamanhosDisponiveis: ["G", "XL"],
+      render: (tamanho) => (
+        <CardWidget
+          titulo="Gastos futuros por mes"
+          descricao="Comparacao entre despesas e receitas ja previstas para os proximos meses."
+          acoes={
+            <Select
+              value={horizonteFuturo}
+              onValueChange={(valor) => setHorizonteFuturo(valor as HorizonteFuturo)}
+            >
+              <SelectTrigger className="h-8 w-[124px]">
+                <SelectValue placeholder="Horizonte" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="3">+3 meses</SelectItem>
+                <SelectItem value="6">+6 meses</SelectItem>
+                <SelectItem value="12">+12 meses</SelectItem>
+              </SelectContent>
+            </Select>
+          }
+        >
+          <div className="mb-4 grid gap-3 md:grid-cols-3">
+            <div className="border border-border/60 bg-muted/20 p-3">
+              <p className="text-xs text-muted-foreground">Mes mais pressionado</p>
+              <p className="mt-1 text-lg font-semibold">
+                {mesMaiorPressaoFutura?.mes ?? "-"}
+              </p>
+            </div>
+            <div className="border border-border/60 bg-muted/20 p-3">
+              <p className="text-xs text-muted-foreground">Maior gasto previsto</p>
+              <p className="mt-1 text-lg font-semibold">
+                {formatarMoeda(mesMaiorPressaoFutura?.despesas ?? 0)}
+              </p>
+            </div>
+            <div className="border border-border/60 bg-muted/20 p-3">
+              <p className="text-xs text-muted-foreground">Top categoria futura</p>
+              <p className="mt-1 text-lg font-semibold">
+                {mesMaiorPressaoFutura?.maiorCategoria ?? "Sem dados"}
+              </p>
+            </div>
+          </div>
+          <div className={alturaGraficoLinha(tamanho)}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={movimentosFuturosPorMes} margin={{ top: 8, right: 12, bottom: 8, left: 0 }}>
+                <CartesianGrid vertical={false} strokeDasharray="3 3" className="stroke-border/60" />
+                <XAxis dataKey="mes" tickLine={false} axisLine={false} />
+                <YAxis tickLine={false} axisLine={false} />
+                <Tooltip />
+                <Legend />
+                <Bar dataKey="despesas" name="Despesas" fill="var(--color-chart-3)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="receitas" name="Receitas" fill="var(--color-chart-2)" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </CardWidget>
+      ),
+    },
+    "compromissos-futuros": {
+      id: "compromissos-futuros",
+      titulo: "Compromissos futuros",
+      descricao: "Meses com concentracao de parcelas e saidas previstas",
+      categoria: "MOVIMENTO",
+      tamanhosDisponiveis: ["M", "G", "XL"],
+      render: () => (
+        <CardWidget
+          titulo="Compromissos futuros"
+          descricao="Resumo rapido dos meses mais carregados no seu horizonte."
+          acoes={<Badge variant="outline">{horizonteFuturo} meses</Badge>}
+        >
+          <div className="space-y-3">
+            {movimentosFuturosPorMes.map((item) => (
+              <div key={item.mes} className="border border-border/60 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-medium">{item.mes}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {item.lancamentos} lancamento(s) • {item.parcelas} parcela(s)
+                    </p>
+                  </div>
+                  <span className="text-sm font-semibold">
+                    {formatarMoeda(item.despesas)}
+                  </span>
+                </div>
+                <div className="mt-3 grid gap-2 md:grid-cols-2">
+                  <div className="border border-border/60 bg-background px-3 py-2">
+                    <p className="text-[11px] text-muted-foreground uppercase">Maior categoria</p>
+                    <p className="mt-1 text-sm font-medium">{item.maiorCategoria}</p>
+                  </div>
+                  <div className="border border-border/60 bg-background px-3 py-2">
+                    <p className="text-[11px] text-muted-foreground uppercase">Liquido do mes</p>
+                    <p className="mt-1 text-sm font-medium">{formatarMoeda(item.liquido)}</p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </CardWidget>
+      ),
+    },
     "saude-financeira": {
       id: "saude-financeira",
       titulo: "Saude financeira",
@@ -490,6 +1029,57 @@ export function PaginaDashboard() {
         />
       ),
     },
+    "insights-projecao": {
+      id: "insights-projecao",
+      titulo: "Insights futuros",
+      descricao: "Leituras acionaveis a partir dos proximos meses",
+      categoria: "ANALISE",
+      tamanhosDisponiveis: ["M", "G", "XL"],
+      render: () => (
+        <CardWidget
+          titulo="Insights futuros"
+          descricao="Alertas e oportunidades com base no saldo projetado e nos compromissos futuros."
+          acoes={<Badge variant="secondary">{insightsProjecao.length} insights</Badge>}
+        >
+          <div className="space-y-3">
+            {insightsProjecao.map((insight) => (
+              <div key={insight.id} className="border border-border/60 p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <div className="border border-border/70 bg-muted/20 p-2 text-muted-foreground">
+                      {insight.nivel === "critico" ? (
+                        <IconAlertTriangle className="size-4" />
+                      ) : insight.nivel === "atencao" ? (
+                        <IconTrendingDown className="size-4" />
+                      ) : (
+                        <IconBulb className="size-4" />
+                      )}
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold">{insight.titulo}</p>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        {insight.descricao}
+                      </p>
+                    </div>
+                  </div>
+                  <Badge
+                    variant={
+                      insight.nivel === "critico"
+                        ? "destructive"
+                        : insight.nivel === "atencao"
+                          ? "outline"
+                          : "secondary"
+                    }
+                  >
+                    {insight.nivel}
+                  </Badge>
+                </div>
+              </div>
+            ))}
+          </div>
+        </CardWidget>
+      ),
+    },
     "evolucao-saldo": {
       id: "evolucao-saldo",
       titulo: "Evolucao do saldo",
@@ -499,43 +1089,86 @@ export function PaginaDashboard() {
       render: (tamanho) => (
         <CardWidget
           titulo="Evolucao do saldo"
-          descricao="Linha principal do caixa consolidado ao longo dos ultimos 12 meses."
-          acoes={<Badge variant="secondary">12 meses</Badge>}
+          descricao="Historico recente com projecao futura baseada nos lancamentos ja previstos."
+          acoes={
+            <div className="flex items-center gap-2">
+              <Badge variant="secondary">12 + {horizonteFuturo} meses</Badge>
+              <Select
+                value={horizonteFuturo}
+                onValueChange={(valor) => setHorizonteFuturo(valor as HorizonteFuturo)}
+              >
+                <SelectTrigger className="h-8 w-[124px]">
+                  <SelectValue placeholder="Horizonte" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="3">+3 meses</SelectItem>
+                  <SelectItem value="6">+6 meses</SelectItem>
+                  <SelectItem value="12">+12 meses</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          }
         >
           <div className="mb-4 grid gap-3 md:grid-cols-3">
             <div className="border border-border/60 bg-muted/20 p-3">
               <p className="text-xs text-muted-foreground">Saldo atual</p>
               <p className="mt-1 text-lg font-semibold">
-                {formatarMoeda(serieMensal.at(-1)?.saldo ?? saldoEmConta)}
+                {formatarMoeda(ultimoPontoHistorico?.saldoHistorico ?? saldoEmConta)}
               </p>
             </div>
             <div className="border border-border/60 bg-muted/20 p-3">
               <p className="text-xs text-muted-foreground">Melhor mes</p>
               <p className="mt-1 text-lg font-semibold">
-                {
-                  serieMensal.reduce(
-                    (melhor, atual) => (atual.saldo > melhor.saldo ? atual : melhor),
-                    serieMensal[0]
-                  ).mes
-                }
+                {melhorMesHistorico?.mes ?? "-"}
               </p>
             </div>
             <div className="border border-border/60 bg-muted/20 p-3">
               <p className="text-xs text-muted-foreground">Tendencia</p>
-              <p className="mt-1 text-lg font-semibold">Crescimento gradual</p>
+              <p className="mt-1 text-lg font-semibold">{tendenciaProjetada}</p>
+            </div>
+          </div>
+          <div className="mb-4 grid gap-3 md:grid-cols-2">
+            <div className="border border-border/60 bg-background p-3">
+              <p className="text-xs text-muted-foreground">Saldo projetado final</p>
+              <p className="mt-1 text-lg font-semibold">{formatarMoeda(saldoProjetadoFinal)}</p>
+            </div>
+            <div className="border border-border/60 bg-background p-3">
+              <p className="text-xs text-muted-foreground">Compromissos futuros mapeados</p>
+              <p className="mt-1 text-lg font-semibold">{mesesFuturosNoGrafico.length} meses</p>
             </div>
           </div>
           <div className={alturaGraficoLinha(tamanho)}>
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={serieMensal}>
+              <LineChart data={serieEvolucao} margin={{ top: 8, right: 12, bottom: 8, left: 0 }}>
+                <CartesianGrid vertical={false} strokeDasharray="3 3" className="stroke-border/60" />
                 <XAxis dataKey="mes" tickLine={false} axisLine={false} />
                 <YAxis tickLine={false} axisLine={false} />
                 <Tooltip />
+                {mesesFuturosNoGrafico.length > 0 ? (
+                  <ReferenceArea
+                    x1={mesesFuturosNoGrafico[0]?.mes}
+                    x2={mesesFuturosNoGrafico.at(-1)?.mes}
+                    fill="var(--color-primary)"
+                    fillOpacity={0.05}
+                    strokeOpacity={0}
+                  />
+                ) : null}
                 <Line
-                  dataKey="saldo"
+                  dataKey="saldoHistorico"
                   stroke="var(--color-primary)"
                   strokeWidth={3}
                   dot={false}
+                  connectNulls
+                  name="Historico"
+                />
+                <Line
+                  dataKey="saldoProjetado"
+                  stroke="var(--color-chart-2)"
+                  strokeWidth={2.5}
+                  strokeDasharray="6 6"
+                  dot={false}
+                  connectNulls
+                  name="Projecao"
                 />
               </LineChart>
             </ResponsiveContainer>

@@ -2,6 +2,7 @@ package com.kofre.domain.service;
 
 import com.kofre.application.dto.CategoriaDtos.CategoriaRequest;
 import com.kofre.domain.model.Categoria;
+import com.kofre.domain.model.PerfilFinanceiro;
 import com.kofre.domain.model.TipoCategoria;
 import com.kofre.domain.model.TipoDespesaCategoria;
 import com.kofre.domain.model.Usuario;
@@ -23,34 +24,45 @@ public class CategoriaService {
     private final CategoriaRepository categoriaRepository;
     private final UsuarioRepository usuarioRepository;
     private final TransacaoRepository transacaoRepository;
+    private final PerfilFinanceiroService perfilFinanceiroService;
 
-    public List<Categoria> listar(UUID usuarioId) {
-        return categoriaRepository.findByUsuarioIdAndExcluidoFalseOrderByNomeAsc(usuarioId);
+    public List<Categoria> listar(UUID usuarioId, String perfilId) {
+        PerfilFinanceiro perfilFinanceiro = perfilFinanceiroService.resolver(usuarioId, perfilId);
+        return categoriaRepository.findByUsuarioIdAndPerfilFinanceiroIdAndExcluidoFalseOrderByNomeAsc(
+                usuarioId,
+                perfilFinanceiro.getId());
     }
 
     @Transactional
-    public Categoria criar(UUID usuarioId, CategoriaRequest request) {
+    public Categoria criar(UUID usuarioId, String perfilId, CategoriaRequest request) {
         Usuario usuario = usuarioRepository.findById(usuarioId)
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Usuário não encontrado"));
+        PerfilFinanceiro perfilFinanceiro = perfilFinanceiroService.resolver(usuarioId, perfilId);
 
         Categoria categoria = new Categoria();
         aplicarDadosCategoria(categoria, request);
         categoria.setUsuario(usuario);
+        categoria.setPerfilFinanceiro(perfilFinanceiro);
         return categoriaRepository.save(categoria);
     }
 
     @Transactional
-    public Categoria atualizar(UUID usuarioId, UUID categoriaId, CategoriaRequest request) {
-        Categoria categoria = obterCategoria(usuarioId, categoriaId);
+    public Categoria atualizar(UUID usuarioId, String perfilId, UUID categoriaId, CategoriaRequest request) {
+        PerfilFinanceiro perfilFinanceiro = perfilFinanceiroService.resolver(usuarioId, perfilId);
+        Categoria categoria = obterCategoria(usuarioId, perfilFinanceiro.getId(), categoriaId);
         aplicarDadosCategoria(categoria, request);
         return categoriaRepository.save(categoria);
     }
 
     @Transactional
-    public void excluir(UUID usuarioId, UUID categoriaId) {
-        Categoria categoria = obterCategoria(usuarioId, categoriaId);
+    public void excluir(UUID usuarioId, String perfilId, UUID categoriaId) {
+        PerfilFinanceiro perfilFinanceiro = perfilFinanceiroService.resolver(usuarioId, perfilId);
+        Categoria categoria = obterCategoria(usuarioId, perfilFinanceiro.getId(), categoriaId);
 
-        if (transacaoRepository.countByCategoriaIdAndUsuarioIdAndExcluidoFalse(categoriaId, usuarioId) > 0) {
+        if (transacaoRepository.countByCategoriaIdAndUsuarioIdAndPerfilFinanceiroIdAndExcluidoFalse(
+                categoriaId,
+                usuarioId,
+                perfilFinanceiro.getId()) > 0) {
             throw new RegraDeNegocioException("Não é possível excluir uma categoria já utilizada em transações");
         }
 
@@ -59,26 +71,32 @@ public class CategoriaService {
     }
 
     @Transactional
-    public List<Categoria> atualizarGrupo(UUID usuarioId, String grupoAtual, String novoGrupo) {
+    public List<Categoria> atualizarGrupo(UUID usuarioId, String perfilId, String grupoAtual, String novoGrupo) {
+        PerfilFinanceiro perfilFinanceiro = perfilFinanceiroService.resolver(usuarioId, perfilId);
         String grupoNormalizado = normalizarGrupo(novoGrupo);
-        List<Categoria> categorias = obterGrupo(usuarioId, grupoAtual);
+        List<Categoria> categorias = obterGrupo(usuarioId, perfilFinanceiro.getId(), grupoAtual);
         categorias.forEach(categoria -> categoria.setGrupo(grupoNormalizado));
         return categoriaRepository.saveAll(categorias);
     }
 
     @Transactional
-    public List<Categoria> atualizarVisibilidadeGrupo(UUID usuarioId, String grupoAtual, boolean ocultarRelatorios) {
-        List<Categoria> categorias = obterGrupo(usuarioId, grupoAtual);
+    public List<Categoria> atualizarVisibilidadeGrupo(UUID usuarioId, String perfilId, String grupoAtual, boolean ocultarRelatorios) {
+        PerfilFinanceiro perfilFinanceiro = perfilFinanceiroService.resolver(usuarioId, perfilId);
+        List<Categoria> categorias = obterGrupo(usuarioId, perfilFinanceiro.getId(), grupoAtual);
         categorias.forEach(categoria -> categoria.setOcultarRelatorios(ocultarRelatorios));
         return categoriaRepository.saveAll(categorias);
     }
 
     @Transactional
-    public void excluirGrupo(UUID usuarioId, String grupoAtual) {
-        List<Categoria> categorias = obterGrupo(usuarioId, grupoAtual);
+    public void excluirGrupo(UUID usuarioId, String perfilId, String grupoAtual) {
+        PerfilFinanceiro perfilFinanceiro = perfilFinanceiroService.resolver(usuarioId, perfilId);
+        List<Categoria> categorias = obterGrupo(usuarioId, perfilFinanceiro.getId(), grupoAtual);
         List<UUID> ids = categorias.stream().map(Categoria::getId).toList();
 
-        if (transacaoRepository.countByCategoriaIdInAndUsuarioIdAndExcluidoFalse(ids, usuarioId) > 0) {
+        if (transacaoRepository.countByCategoriaIdInAndUsuarioIdAndPerfilFinanceiroIdAndExcluidoFalse(
+                ids,
+                usuarioId,
+                perfilFinanceiro.getId()) > 0) {
             throw new RegraDeNegocioException("Não é possível excluir um grupo com categorias já usadas em transações");
         }
 
@@ -86,14 +104,20 @@ public class CategoriaService {
         categoriaRepository.saveAll(categorias);
     }
 
-    private Categoria obterCategoria(UUID usuarioId, UUID categoriaId) {
-        return categoriaRepository.findByIdAndUsuarioIdAndExcluidoFalse(categoriaId, usuarioId)
+    private Categoria obterCategoria(UUID usuarioId, UUID perfilFinanceiroId, UUID categoriaId) {
+        return categoriaRepository.findByIdAndUsuarioIdAndPerfilFinanceiroIdAndExcluidoFalse(
+                        categoriaId,
+                        usuarioId,
+                        perfilFinanceiroId)
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Categoria não encontrada"));
     }
 
-    private List<Categoria> obterGrupo(UUID usuarioId, String grupoAtual) {
+    private List<Categoria> obterGrupo(UUID usuarioId, UUID perfilFinanceiroId, String grupoAtual) {
         List<Categoria> categorias =
-                categoriaRepository.findByUsuarioIdAndGrupoAndExcluidoFalseOrderByNomeAsc(usuarioId, grupoAtual);
+                categoriaRepository.findByUsuarioIdAndPerfilFinanceiroIdAndGrupoAndExcluidoFalseOrderByNomeAsc(
+                        usuarioId,
+                        perfilFinanceiroId,
+                        grupoAtual);
 
         if (categorias.isEmpty()) {
             throw new RecursoNaoEncontradoException("Grupo de categorias não encontrado");

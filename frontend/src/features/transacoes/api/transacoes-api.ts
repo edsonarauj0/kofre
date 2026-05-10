@@ -17,10 +17,24 @@ interface TransacaoResponseApi {
   descricao: string
   tipo: Uppercase<TipoTransacao>
   valor: number
+  valorOriginal?: number | null
   dataLancamento: string
   observacao?: string | null
   contaId: string
   categoriaId: string
+  compartilhada?: boolean
+  grupoCompartilhamentoId?: string | null
+  parcelada?: boolean
+  parcelaNumero?: number | null
+  parcelaTotal?: number | null
+  grupoParcelamentoId?: string | null
+  divisoes?: Array<{
+    id: string
+    nome: string
+    valor: number
+    perfilId?: string | null
+    perfilNome?: string | null
+  }>
 }
 
 interface CriarCategoriaRequest {
@@ -41,6 +55,12 @@ interface CriarTransacaoRequest {
   observacao?: string
   contaId: string
   categoriaId: string
+  quantidadeParcelas?: number | null
+  divisoes?: Array<{
+    nome?: string
+    valor: number
+    perfilId?: string
+  }> | null
 }
 
 function mapearTransacao(
@@ -69,6 +89,21 @@ function mapearTransacao(
     categoriaId: transacao.categoriaId,
     categoriaTipo: categoria?.tipo,
     categoriaGrupo: categoria?.grupo,
+    valorOriginal: transacao.valorOriginal ?? null,
+    compartilhada: transacao.compartilhada ?? false,
+    grupoCompartilhamentoId: transacao.grupoCompartilhamentoId ?? null,
+    parcelada: transacao.parcelada ?? false,
+    parcelaNumero: transacao.parcelaNumero ?? null,
+    parcelaTotal: transacao.parcelaTotal ?? null,
+    grupoParcelamentoId: transacao.grupoParcelamentoId ?? null,
+    divisoes:
+      transacao.divisoes?.map((divisao) => ({
+        id: divisao.id,
+        nome: divisao.nome,
+        valor: divisao.valor,
+        perfilId: divisao.perfilId ?? null,
+        perfilNome: divisao.perfilNome ?? null,
+      })) ?? [],
   }
 }
 

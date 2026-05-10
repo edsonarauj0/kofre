@@ -2,6 +2,7 @@ package com.kofre.domain.service;
 
 import com.kofre.application.dto.ContaDtos.ContaRequest;
 import com.kofre.domain.model.Conta;
+import com.kofre.domain.model.PerfilFinanceiro;
 import com.kofre.domain.model.Usuario;
 import com.kofre.domain.repository.ContaRepository;
 import com.kofre.domain.repository.UsuarioRepository;
@@ -18,15 +19,20 @@ public class ContaService {
 
     private final ContaRepository contaRepository;
     private final UsuarioRepository usuarioRepository;
+    private final PerfilFinanceiroService perfilFinanceiroService;
 
-    public List<Conta> listar(UUID usuarioId) {
-        return contaRepository.findByUsuarioIdAndExcluidoFalseOrderByNomeAsc(usuarioId);
+    public List<Conta> listar(UUID usuarioId, String perfilId) {
+        PerfilFinanceiro perfilFinanceiro = perfilFinanceiroService.resolver(usuarioId, perfilId);
+        return contaRepository.findByUsuarioIdAndPerfilFinanceiroIdAndExcluidoFalseOrderByNomeAsc(
+                usuarioId,
+                perfilFinanceiro.getId());
     }
 
     @Transactional
-    public Conta criar(UUID usuarioId, ContaRequest request) {
+    public Conta criar(UUID usuarioId, String perfilId, ContaRequest request) {
         Usuario usuario = usuarioRepository.findById(usuarioId)
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Usuário não encontrado"));
+        PerfilFinanceiro perfilFinanceiro = perfilFinanceiroService.resolver(usuarioId, perfilId);
 
         Conta conta = new Conta();
         conta.setNome(request.nome());
@@ -34,12 +40,17 @@ public class ContaService {
         conta.setInstituicao(request.instituicao());
         conta.setSaldoAtual(request.saldoAtual());
         conta.setUsuario(usuario);
+        conta.setPerfilFinanceiro(perfilFinanceiro);
         return contaRepository.save(conta);
     }
 
     @Transactional
-    public void excluir(UUID usuarioId, UUID contaId) {
-        Conta conta = contaRepository.findByIdAndUsuarioIdAndExcluidoFalse(contaId, usuarioId)
+    public void excluir(UUID usuarioId, String perfilId, UUID contaId) {
+        PerfilFinanceiro perfilFinanceiro = perfilFinanceiroService.resolver(usuarioId, perfilId);
+        Conta conta = contaRepository.findByIdAndUsuarioIdAndPerfilFinanceiroIdAndExcluidoFalse(
+                        contaId,
+                        usuarioId,
+                        perfilFinanceiro.getId())
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Conta não encontrada"));
         conta.setExcluido(true);
         contaRepository.save(conta);

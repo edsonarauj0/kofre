@@ -1,6 +1,6 @@
 import * as React from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Controller, useForm } from "react-hook-form"
+import { Controller, useFieldArray, useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useNavigate } from "react-router-dom"
 import { z } from "zod"
@@ -16,8 +16,11 @@ import {
   IconX,
   IconSearch,
   IconCornerDownLeft,
+  IconPlus,
 } from "@tabler/icons-react"
 
+import { useAuth } from "@/app/auth"
+import { usePerfilFinanceiro } from "@/app/perfil-financeiro"
 import { listarContasApi } from "@/features/contas/api/contas-api"
 import {
   atualizarTransacaoApi,
@@ -27,6 +30,7 @@ import {
 } from "@/features/transacoes/api/transacoes-api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogContent,
@@ -62,7 +66,7 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 import { LogoBanco } from "@/shared/components/logo-banco"
-import { formatarData, formatarMoeda } from "@/shared/lib/formatadores"
+import { formatarData, formatarMoeda, obterSimboloMoeda } from "@/shared/lib/formatadores"
 import type { TipoConta, Transacao } from "@/shared/types/financeiro"
 
 const schemaEdicao = z.object({
@@ -76,9 +80,21 @@ const schemaEdicao = z.object({
   categoriaId: z.string().min(1, "Selecione uma categoria"),
   contaId: z.string().min(1, "Selecione uma conta"),
   observacao: z.string().max(240, "Use no maximo 240 caracteres").optional(),
+  parcelada: z.boolean(),
+  quantidadeParcelas: z.string(),
+  dividirTransacao: z.boolean(),
+  divisoes: z.array(
+    z.object({
+      modo: z.enum(["perfil", "externo"]),
+      perfilId: z.string().optional(),
+      nome: z.string().optional(),
+      valor: z.string().optional(),
+    })
+  ),
 })
 
 type FormularioEdicaoTransacao = z.infer<typeof schemaEdicao>
+type DivisaoEdicao = FormularioEdicaoTransacao["divisoes"][number]
 
 type TransacaoExplorerContextValue = {
   abrirTransacao: (transacaoId: string) => void
@@ -148,15 +164,46 @@ function corValorTransacao(transacao: Transacao | null) {
   return "text-foreground"
 }
 
+function parseNumeroMoeda(valor: string) {
+  return Number(valor.replace(",", "."))
+}
+
+function arredondarMoeda(valor: number) {
+  return Math.round(valor * 100) / 100
+}
+
+function criarDivisaoPerfilAtual(perfilId: string, nome: string): DivisaoEdicao {
+  return {
+    modo: "perfil",
+    perfilId,
+    nome,
+    valor: "",
+  }
+}
+
+function criarDivisaoExterna(): DivisaoEdicao {
+  return {
+    modo: "externo",
+    perfilId: "",
+    nome: "",
+    valor: "",
+  }
+}
+
 export function TransacaoExplorerProvider({
   children,
 }: {
   children: React.ReactNode
 }) {
+  const { moeda } = useAuth()
+  const { perfilAtivo, perfis } = usePerfilFinanceiro()
   const queryClient = useQueryClient()
   const [transacaoAbertaId, setTransacaoAbertaId] = React.useState<string | null>(null)
   const [editorAberto, setEditorAberto] = React.useState(false)
   const [confirmacaoExclusaoAberta, setConfirmacaoExclusaoAberta] = React.useState(false)
+  const [erroFormularioAvancado, setErroFormularioAvancado] = React.useState<string | null>(
+    null
+  )
 
   const contasQuery = useQuery({
     queryKey: ["contas"],
@@ -182,11 +229,33 @@ export function TransacaoExplorerProvider({
     [transacaoAbertaId, transacoes]
   )
 
+  const transacoesRelacionadasEdicao = React.useMemo(() => {
+    if (!transacaoSelecionada) {
+      return []
+    }
+
+    if (transacaoSelecionada.grupoParcelamentoId) {
+      return transacoes
+        .filter((item) => item.grupoParcelamentoId === transacaoSelecionada.grupoParcelamentoId)
+        .sort((a, b) => obterDataLocal(a.data).getTime() - obterDataLocal(b.data).getTime())
+    }
+
+    if (transacaoSelecionada.grupoCompartilhamentoId) {
+      return transacoes.filter(
+        (item) => item.grupoCompartilhamentoId === transacaoSelecionada.grupoCompartilhamentoId
+      )
+    }
+
+    return [transacaoSelecionada]
+  }, [transacaoSelecionada, transacoes])
+
   const {
     control,
     register,
     handleSubmit,
     reset,
+    setValue,
+    getValues,
     watch,
     formState: { errors, isSubmitting },
   } = useForm<FormularioEdicaoTransacao>({
@@ -199,7 +268,16 @@ export function TransacaoExplorerProvider({
       categoriaId: "",
       contaId: "",
       observacao: "",
+      parcelada: false,
+      quantidadeParcelas: "1",
+      dividirTransacao: false,
+      divisoes: [],
     },
+  })
+
+  const { fields: divisaoFields, append, remove, replace } = useFieldArray({
+    control,
+    name: "divisoes",
   })
 
   React.useEffect(() => {
@@ -207,18 +285,71 @@ export function TransacaoExplorerProvider({
       return
     }
 
+    const primeiraData =
+      transacoesRelacionadasEdicao[0]?.data ?? transacaoSelecionada.data
+    const quantidadeParcelas =
+      transacaoSelecionada.parcelaTotal ??
+      (transacaoSelecionada.parcelada
+        ? Math.max(transacoesRelacionadasEdicao.length, 1)
+        : 1)
+
+    const mapaDivisoes = new Map<
+      string,
+      {
+        modo: "perfil" | "externo"
+        perfilId?: string
+        nome: string
+        valor: number
+      }
+    >()
+
+    transacoesRelacionadasEdicao.forEach((item) => {
+      if (!item.divisoes?.length) {
+        return
+      }
+
+      item.divisoes.forEach((divisao) => {
+        const chave = divisao.perfilId ? `perfil:${divisao.perfilId}` : `externo:${divisao.nome}`
+        const acumulado = mapaDivisoes.get(chave)
+        mapaDivisoes.set(chave, {
+          modo: divisao.perfilId ? "perfil" : "externo",
+          perfilId: divisao.perfilId ?? undefined,
+          nome: divisao.perfilNome ?? divisao.nome,
+          valor: arredondarMoeda((acumulado?.valor ?? 0) + divisao.valor),
+        })
+      })
+    })
+
+    const divisoes = mapaDivisoes.size
+      ? Array.from(mapaDivisoes.values()).map((divisao) => ({
+          modo: divisao.modo,
+          perfilId: divisao.perfilId,
+          nome: divisao.nome,
+          valor: String(divisao.valor),
+        }))
+      : []
+
     reset({
       descricao: transacaoSelecionada.descricao,
       tipo: inferirTipoFormulario(transacaoSelecionada),
-      valor: String(transacaoSelecionada.valor),
-      dataLancamento: transacaoSelecionada.data,
+      valor: String(transacaoSelecionada.valorOriginal ?? transacaoSelecionada.valor),
+      dataLancamento: primeiraData,
       categoriaId: transacaoSelecionada.categoriaId ?? "",
       contaId: transacaoSelecionada.contaId ?? "",
       observacao: transacaoSelecionada.observacao ?? "",
+      parcelada: Boolean(transacaoSelecionada.parcelada),
+      quantidadeParcelas: String(quantidadeParcelas),
+      dividirTransacao: Boolean(transacaoSelecionada.compartilhada),
+      divisoes,
     })
-  }, [editorAberto, transacaoSelecionada, reset])
+    setErroFormularioAvancado(null)
+  }, [editorAberto, transacaoSelecionada, transacoesRelacionadasEdicao, reset])
 
   const tipoEditado = watch("tipo")
+  const parcelada = watch("parcelada")
+  const dividirTransacao = watch("dividirTransacao")
+  const valorEditado = watch("valor")
+  const divisoesFormulario = watch("divisoes")
 
   const categoriasFiltradas = React.useMemo(() => {
     return categorias.filter((categoria) => {
@@ -230,43 +361,185 @@ export function TransacaoExplorerProvider({
     })
   }, [categorias, tipoEditado])
 
+  const perfisRelacionados = React.useMemo(
+    () => perfis.filter((perfil) => perfil.id !== perfilAtivo?.id),
+    [perfilAtivo?.id, perfis]
+  )
+
+  const totalEditado = React.useMemo(() => {
+    const valor = parseNumeroMoeda(valorEditado ?? "")
+    return Number.isFinite(valor) ? valor : 0
+  }, [valorEditado])
+
+  const totalDividido = React.useMemo(
+    () =>
+      divisoesFormulario.reduce((total, divisao) => {
+        const valor = parseNumeroMoeda(divisao.valor ?? "")
+        return Number.isFinite(valor) ? total + valor : total
+      }, 0),
+    [divisoesFormulario]
+  )
+
+  React.useEffect(() => {
+    const categoriaAtual = getValues("categoriaId")
+    if (!categoriaAtual) {
+      return
+    }
+
+    const categoriaSelecionada = categorias.find((categoria) => categoria.id === categoriaAtual)
+    if (!categoriaSelecionada || categoriaSelecionada.tipo !== tipoEditado) {
+      setValue("categoriaId", "")
+    }
+  }, [categorias, getValues, setValue, tipoEditado])
+
+  React.useEffect(() => {
+    if (tipoEditado !== "DESPESA" && parcelada) {
+      setValue("parcelada", false)
+      setValue("quantidadeParcelas", "1")
+    }
+
+    if (tipoEditado === "TRANSFERENCIA" && dividirTransacao) {
+      setValue("dividirTransacao", false)
+    }
+  }, [dividirTransacao, parcelada, setValue, tipoEditado])
+
+  React.useEffect(() => {
+    if (!dividirTransacao || !perfilAtivo) {
+      if (!dividirTransacao && getValues("divisoes").length > 0) {
+        replace([])
+      }
+      return
+    }
+
+    const atuais = getValues("divisoes")
+    if (atuais.length === 0) {
+      replace([
+        criarDivisaoPerfilAtual(perfilAtivo.id, perfilAtivo.nome),
+        criarDivisaoExterna(),
+      ])
+      return
+    }
+
+    const primeira = atuais[0]
+    if (primeira?.perfilId !== perfilAtivo.id || primeira?.modo !== "perfil") {
+      replace([
+        {
+          ...primeira,
+          modo: "perfil",
+          perfilId: perfilAtivo.id,
+          nome: perfilAtivo.nome,
+        },
+        ...atuais.slice(1),
+      ])
+    }
+  }, [dividirTransacao, getValues, perfilAtivo, replace])
+
   const atualizarMutation = useMutation({
     mutationFn: async (valores: FormularioEdicaoTransacao) => {
       if (!transacaoSelecionada) {
         throw new Error("Transacao nao encontrada")
       }
 
+      const valorTotal = arredondarMoeda(parseNumeroMoeda(valores.valor))
+      const quantidadeParcelas = valores.parcelada
+        ? Math.max(1, Number(valores.quantidadeParcelas || "1"))
+        : 1
+
+      let divisoesPayload:
+        | Array<{
+            nome?: string
+            valor: number
+            perfilId?: string
+          }>
+        | null = null
+
+      if (valores.dividirTransacao) {
+        if (!perfilAtivo) {
+          throw new Error("Nenhum perfil ativo encontrado para dividir a transacao.")
+        }
+
+        const divisoesNormalizadas = valores.divisoes
+          .map((divisao, indice) => {
+            const valor = arredondarMoeda(parseNumeroMoeda(divisao.valor ?? ""))
+            const perfilId =
+              indice === 0 ? perfilAtivo.id : divisao.modo === "perfil" ? divisao.perfilId : undefined
+            const nome =
+              indice === 0
+                ? perfilAtivo.nome
+                : divisao.modo === "externo"
+                  ? divisao.nome?.trim()
+                  : undefined
+
+            return {
+              perfilId,
+              nome,
+              valor,
+              modo: indice === 0 ? "perfil" : divisao.modo,
+            }
+          })
+          .filter((divisao) => divisao.valor > 0 || divisao.perfilId || divisao.nome)
+
+        if (divisoesNormalizadas.length < 2) {
+          throw new Error("Adicione ao menos a sua parte e mais um participante.")
+        }
+
+        const perfisUsados = new Set<string>()
+        for (const divisao of divisoesNormalizadas) {
+          if (divisao.valor <= 0) {
+            throw new Error("Cada participante da divisao precisa ter um valor maior que zero.")
+          }
+          if (divisao.modo === "perfil" && !divisao.perfilId) {
+            throw new Error("Selecione o perfil para cada participante interno.")
+          }
+          if (divisao.perfilId) {
+            if (perfisUsados.has(divisao.perfilId)) {
+              throw new Error("Nao repita o mesmo perfil na divisao da transacao.")
+            }
+            perfisUsados.add(divisao.perfilId)
+          }
+          if (divisao.modo === "externo" && !divisao.nome) {
+            throw new Error("Informe o nome de cada participante externo.")
+          }
+        }
+
+        const totalDividido = arredondarMoeda(
+          divisoesNormalizadas.reduce((total, divisao) => total + divisao.valor, 0)
+        )
+
+        if (Math.abs(totalDividido - valorTotal) > 0.009) {
+          throw new Error("A soma das divisoes precisa ser igual ao valor total da transacao.")
+        }
+
+        divisoesPayload = divisoesNormalizadas.map((divisao) => ({
+          perfilId: divisao.perfilId,
+          nome: divisao.nome,
+          valor: divisao.valor,
+        }))
+      }
+
       return atualizarTransacaoApi(transacaoSelecionada.id, {
         descricao: valores.descricao,
         tipo: valores.tipo,
-        valor: Number(valores.valor),
+        valor: valorTotal,
         dataLancamento: valores.dataLancamento,
         observacao: valores.observacao,
         contaId: valores.contaId,
         categoriaId: valores.categoriaId,
+        quantidadeParcelas:
+          valores.parcelada && quantidadeParcelas > 1 ? quantidadeParcelas : null,
+        divisoes: divisoesPayload,
       })
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["transacoes"] })
       await queryClient.invalidateQueries({ queryKey: ["contas"] })
+      setErroFormularioAvancado(null)
       setEditorAberto(false)
     },
-  })
-
-  const preencherFormulario = React.useCallback(
-    (transacao: Transacao) => {
-      reset({
-        descricao: transacao.descricao,
-        tipo: inferirTipoFormulario(transacao),
-        valor: String(transacao.valor),
-        dataLancamento: transacao.data,
-        categoriaId: transacao.categoriaId ?? "",
-        contaId: transacao.contaId ?? "",
-        observacao: transacao.observacao ?? "",
-      })
+    onError: (error) => {
+      setErroFormularioAvancado(error instanceof Error ? error.message : "Nao foi possivel salvar a transacao.")
     },
-    [reset]
-  )
+  })
 
   const excluirMutation = useMutation({
     mutationFn: async () => {
@@ -316,17 +589,14 @@ export function TransacaoExplorerProvider({
       return
     }
 
-    preencherFormulario(transacaoSelecionada)
+    setErroFormularioAvancado(null)
     setEditorAberto(true)
-  }, [preencherFormulario, transacaoSelecionada])
+  }, [transacaoSelecionada])
 
   const cancelarModoEdicao = React.useCallback(() => {
-    if (transacaoSelecionada) {
-      preencherFormulario(transacaoSelecionada)
-    }
-
+    setErroFormularioAvancado(null)
     setEditorAberto(false)
-  }, [preencherFormulario, transacaoSelecionada])
+  }, [])
 
   return (
     <TransacaoExplorerContext.Provider value={{ abrirTransacao, transacoes }}>
@@ -359,7 +629,7 @@ export function TransacaoExplorerProvider({
                 </Button>
                 <div className="space-y-1 px-3 text-center">
                   <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                    {editorAberto ? "Editando transacao" : "Transacao"}
+                    {editorAberto ? "Editando transação" : "Transação"}
                   </p>
                   <p className="text-sm text-muted-foreground capitalize">
                     {obterDataPorExtenso(transacaoSelecionada.data)}
@@ -391,7 +661,7 @@ export function TransacaoExplorerProvider({
                       onClick={() => setConfirmacaoExclusaoAberta(true)}
                     >
                       <IconTrash />
-                      Excluir transacao
+                      Excluir transação
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -414,8 +684,14 @@ export function TransacaoExplorerProvider({
                         ) : null}
                       </div>
                       <div className="space-y-1.5">
-                        <Label className="text-xs font-medium">Valor</Label>
-                        <Input className="min-w-32" type="number" step="0.01" {...register("valor")} />
+                        <Label className="text-xs font-medium">Valor em {moeda}</Label>
+                        <Input
+                          className="min-w-32"
+                          type="number"
+                          step="0.01"
+                          placeholder={`${obterSimboloMoeda(moeda)} 0,00`}
+                          {...register("valor")}
+                        />
                         {errors.valor ? (
                           <p className="text-xs text-destructive">{errors.valor.message}</p>
                         ) : null}
@@ -522,6 +798,232 @@ export function TransacaoExplorerProvider({
                         <p className="text-xs text-destructive">{errors.observacao.message}</p>
                       ) : null}
                     </div>
+
+                    <div className="grid gap-4">
+                      <div className="min-w-0 space-y-3 border border-border/70 bg-muted/10 p-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <Label className="text-xs font-medium">Parcelar transacao</Label>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              Atualize a quantidade de parcelas futuras desta transacao.
+                            </p>
+                          </div>
+                          <Controller
+                            control={control}
+                            name="parcelada"
+                            render={({ field }) => (
+                              <Checkbox
+                                checked={field.value}
+                                disabled={tipoEditado !== "DESPESA"}
+                                onCheckedChange={(checked: boolean | "indeterminate") =>
+                                  field.onChange(Boolean(checked))
+                                }
+                              />
+                            )}
+                          />
+                        </div>
+
+                        {parcelada ? (
+                          <div className="space-y-1.5">
+                            <Label className="text-xs font-medium">Quantidade de parcelas</Label>
+                            <Input
+                              type="number"
+                              min="2"
+                              max="360"
+                              step="1"
+                              placeholder="Ex.: 60"
+                              {...register("quantidadeParcelas")}
+                            />
+                          </div>
+                        ) : null}
+                      </div>
+
+                      <div className="min-w-0 space-y-3 border border-border/70 bg-muted/10 p-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <Label className="text-xs font-medium">Dividir com alguem</Label>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              Rateie com perfis do Kofre ou participantes externos.
+                            </p>
+                          </div>
+                          <Controller
+                            control={control}
+                            name="dividirTransacao"
+                            render={({ field }) => (
+                              <Checkbox
+                                checked={field.value}
+                                disabled={tipoEditado === "TRANSFERENCIA"}
+                                onCheckedChange={(checked: boolean | "indeterminate") =>
+                                  field.onChange(Boolean(checked))
+                                }
+                              />
+                            )}
+                          />
+                        </div>
+
+                        {dividirTransacao ? (
+                          <div className="space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <span className="text-muted-foreground">
+                                Rateado: {formatarMoeda(totalDividido)} de {formatarMoeda(totalEditado)}
+                              </span>
+                              <span
+                                className={
+                                  Math.abs(totalDividido - totalEditado) <= 0.009
+                                    ? "text-emerald-600 dark:text-emerald-400"
+                                    : "text-destructive"
+                                }
+                              >
+                                Restante: {formatarMoeda(arredondarMoeda(totalEditado - totalDividido))}
+                              </span>
+                            </div>
+
+                            <div className="space-y-3 min-w-0">
+                              {divisaoFields.map((field, indice) => {
+                                const modoAtual =
+                                  divisoesFormulario[indice]?.modo ?? field.modo ?? "externo"
+                                const ehPerfilAtual = indice === 0
+
+                                return (
+                                  <div
+                                    key={field.id}
+                                    className="min-w-0 space-y-3 border border-border/70 bg-background p-3"
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <p className="text-xs font-medium">
+                                        {ehPerfilAtual ? "Sua parte" : `Participante ${indice + 1}`}
+                                      </p>
+                                      {ehPerfilAtual ? (
+                                        <Badge variant="secondary">Perfil atual</Badge>
+                                      ) : (
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon-sm"
+                                          onClick={() => remove(indice)}
+                                        >
+                                          <IconTrash className="size-3.5" />
+                                        </Button>
+                                      )}
+                                    </div>
+
+                                    {!ehPerfilAtual ? (
+                                      <Controller
+                                        control={control}
+                                        name={`divisoes.${indice}.modo`}
+                                        render={({ field: modoField }) => (
+                                          <Select
+                                            value={modoField.value}
+                                            onValueChange={(valor) =>
+                                              modoField.onChange(valor as "perfil" | "externo")
+                                            }
+                                          >
+                                            <SelectTrigger>
+                                              <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                              <SelectItem value="perfil">Perfil do Kofre</SelectItem>
+                                              <SelectItem value="externo">Participante externo</SelectItem>
+                                            </SelectContent>
+                                          </Select>
+                                        )}
+                                      />
+                                    ) : null}
+
+                                    <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_132px]">
+                                      {ehPerfilAtual || modoAtual === "perfil" ? (
+                                        <Controller
+                                          control={control}
+                                          name={`divisoes.${indice}.perfilId`}
+                                          render={({ field: perfilField }) => (
+                                            <Select
+                                              value={
+                                                ehPerfilAtual
+                                                  ? perfilAtivo?.id ?? perfilField.value ?? ""
+                                                  : perfilField.value ?? ""
+                                              }
+                                              onValueChange={perfilField.onChange}
+                                              disabled={ehPerfilAtual}
+                                            >
+                                              <SelectTrigger className="min-w-0">
+                                                <SelectValue placeholder="Selecione o perfil" />
+                                              </SelectTrigger>
+                                              <SelectContent>
+                                                {(ehPerfilAtual
+                                                  ? perfilAtivo
+                                                    ? [perfilAtivo]
+                                                    : []
+                                                  : perfisRelacionados
+                                                ).map((perfil) => (
+                                                  <SelectItem key={perfil.id} value={perfil.id}>
+                                                    {perfil.nome}
+                                                  </SelectItem>
+                                                ))}
+                                              </SelectContent>
+                                            </Select>
+                                          )}
+                                        />
+                                      ) : (
+                                        <Input
+                                          className="min-w-0"
+                                          placeholder="Nome do participante"
+                                          {...register(`divisoes.${indice}.nome`)}
+                                        />
+                                      )}
+
+                                      <Input
+                                        className="min-w-0"
+                                        type="number"
+                                        step="0.01"
+                                        placeholder={`${obterSimboloMoeda(moeda)} 0,00`}
+                                        {...register(`divisoes.${indice}.valor`)}
+                                      />
+                                    </div>
+                                  </div>
+                                )
+                              })}
+                            </div>
+
+                            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="w-full sm:w-auto"
+                                onClick={() => append(criarDivisaoExterna())}
+                              >
+                                <IconPlus className="size-3.5" />
+                                Participante externo
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="w-full sm:w-auto"
+                                disabled={perfisRelacionados.length === 0}
+                                onClick={() =>
+                                  append({
+                                    modo: "perfil",
+                                    perfilId: perfisRelacionados[0]?.id ?? "",
+                                    nome: "",
+                                    valor: "",
+                                  })
+                                }
+                              >
+                                <IconPlus className="size-3.5" />
+                                Perfil do Kofre
+                              </Button>
+                            </div>
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    {erroFormularioAvancado ? (
+                      <div className="border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+                        {erroFormularioAvancado}
+                      </div>
+                    ) : null}
                   </div>
 
                   <SheetFooter className="border-t border-border/70 bg-background/95 px-6 py-4 backdrop-blur-sm">
@@ -546,6 +1048,19 @@ export function TransacaoExplorerProvider({
                     >
                       {formatarMoeda(transacaoSelecionada.valor)}
                     </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {transacaoSelecionada.parcelada &&
+                      transacaoSelecionada.parcelaNumero &&
+                      transacaoSelecionada.parcelaTotal ? (
+                        <Badge variant="outline">
+                          Parcela {transacaoSelecionada.parcelaNumero}/
+                          {transacaoSelecionada.parcelaTotal}
+                        </Badge>
+                      ) : null}
+                      {transacaoSelecionada.compartilhada ? (
+                        <Badge variant="outline">Dividida</Badge>
+                      ) : null}
+                    </div>
                   </div>
 
                   <div className="space-y-3 rounded-md border border-border/70 p-4">
@@ -598,6 +1113,57 @@ export function TransacaoExplorerProvider({
                         </p>
                       </div>
                     </div>
+
+                    {(transacaoSelecionada.valorOriginal &&
+                      transacaoSelecionada.valorOriginal !== transacaoSelecionada.valor) ||
+                    transacaoSelecionada.grupoParcelamentoId ? (
+                      <div className="grid gap-3 md:grid-cols-2">
+                        <div className="rounded-md border border-border/70 p-4">
+                          <p className="text-muted-foreground">Valor original</p>
+                          <p className="mt-2 font-medium">
+                            {formatarMoeda(
+                              transacaoSelecionada.valorOriginal ?? transacaoSelecionada.valor
+                            )}
+                          </p>
+                        </div>
+                        <div className="rounded-md border border-border/70 p-4">
+                          <p className="text-muted-foreground">Parcelamento</p>
+                          <p className="mt-2 font-medium">
+                            {transacaoSelecionada.parcelada &&
+                            transacaoSelecionada.parcelaNumero &&
+                            transacaoSelecionada.parcelaTotal
+                              ? `${transacaoSelecionada.parcelaNumero}/${transacaoSelecionada.parcelaTotal}`
+                              : "Lancamento unico"}
+                          </p>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {transacaoSelecionada.compartilhada && transacaoSelecionada.divisoes?.length ? (
+                      <div className="rounded-md border border-border/70 p-4">
+                        <p className="text-muted-foreground">Divisao da transacao</p>
+                        <div className="mt-3 space-y-2">
+                          {transacaoSelecionada.divisoes.map((divisao) => (
+                            <div
+                              key={divisao.id}
+                              className="flex items-center justify-between gap-3 border border-border/60 px-3 py-2"
+                            >
+                              <div>
+                                <p className="text-sm font-medium">
+                                  {divisao.perfilNome ?? divisao.nome}
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                  {divisao.perfilId ? "Perfil do Kofre" : "Participante externo"}
+                                </p>
+                              </div>
+                              <span className="text-sm font-semibold">
+                                {formatarMoeda(divisao.valor)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
 
                     <div className="rounded-md border border-border/70 p-4">
                       <p className="text-muted-foreground">

@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -36,8 +37,10 @@ public class CategoriaController extends BaseController {
 
     @GetMapping
     @Operation(summary = "Listar categorias do usuário")
-    public List<CategoriaResponse> listar(Authentication authentication) {
-        return categoriaService.listar(obterUsuarioId(authentication))
+    public List<CategoriaResponse> listar(
+            Authentication authentication,
+            @RequestHeader(value = "X-Kofre-Perfil-Id", required = false) String perfilId) {
+        return categoriaService.listar(obterUsuarioId(authentication), perfilId)
                 .stream()
                 .map(categoriaMapper::toResponse)
                 .toList();
@@ -46,33 +49,41 @@ public class CategoriaController extends BaseController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Criar categoria")
-    public CategoriaResponse criar(Authentication authentication, @RequestBody @Valid CategoriaRequest request) {
-        return categoriaMapper.toResponse(categoriaService.criar(obterUsuarioId(authentication), request));
+    public CategoriaResponse criar(
+            Authentication authentication,
+            @RequestHeader(value = "X-Kofre-Perfil-Id", required = false) String perfilId,
+            @RequestBody @Valid CategoriaRequest request) {
+        return categoriaMapper.toResponse(categoriaService.criar(obterUsuarioId(authentication), perfilId, request));
     }
 
     @PutMapping("/{categoriaId}")
     @Operation(summary = "Atualizar categoria")
     public CategoriaResponse atualizar(
             Authentication authentication,
+            @RequestHeader(value = "X-Kofre-Perfil-Id", required = false) String perfilId,
             @PathVariable UUID categoriaId,
             @RequestBody @Valid CategoriaRequest request) {
-        return categoriaMapper.toResponse(categoriaService.atualizar(obterUsuarioId(authentication), categoriaId, request));
+        return categoriaMapper.toResponse(categoriaService.atualizar(obterUsuarioId(authentication), perfilId, categoriaId, request));
     }
 
     @DeleteMapping("/{categoriaId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "Excluir categoria")
-    public void excluir(Authentication authentication, @PathVariable UUID categoriaId) {
-        categoriaService.excluir(obterUsuarioId(authentication), categoriaId);
+    public void excluir(
+            Authentication authentication,
+            @RequestHeader(value = "X-Kofre-Perfil-Id", required = false) String perfilId,
+            @PathVariable UUID categoriaId) {
+        categoriaService.excluir(obterUsuarioId(authentication), perfilId, categoriaId);
     }
 
     @PutMapping("/grupos/{grupoAtual}")
     @Operation(summary = "Renomear grupo de categorias")
     public List<CategoriaResponse> atualizarGrupo(
             Authentication authentication,
+            @RequestHeader(value = "X-Kofre-Perfil-Id", required = false) String perfilId,
             @PathVariable String grupoAtual,
             @RequestBody @Valid GrupoCategoriaRequest request) {
-        return categoriaService.atualizarGrupo(obterUsuarioId(authentication), grupoAtual, request.grupo())
+        return categoriaService.atualizarGrupo(obterUsuarioId(authentication), perfilId, grupoAtual, request.grupo())
                 .stream()
                 .map(categoriaMapper::toResponse)
                 .toList();
@@ -82,10 +93,12 @@ public class CategoriaController extends BaseController {
     @Operation(summary = "Atualizar visibilidade do grupo nos relatórios")
     public List<CategoriaResponse> atualizarVisibilidadeGrupo(
             Authentication authentication,
+            @RequestHeader(value = "X-Kofre-Perfil-Id", required = false) String perfilId,
             @PathVariable String grupoAtual,
             @RequestBody @Valid GrupoCategoriaVisibilityRequest request) {
         return categoriaService.atualizarVisibilidadeGrupo(
                         obterUsuarioId(authentication),
+                        perfilId,
                         grupoAtual,
                         request.ocultarRelatorios())
                 .stream()
@@ -96,7 +109,10 @@ public class CategoriaController extends BaseController {
     @DeleteMapping("/grupos/{grupoAtual}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "Excluir grupo de categorias")
-    public void excluirGrupo(Authentication authentication, @PathVariable String grupoAtual) {
-        categoriaService.excluirGrupo(obterUsuarioId(authentication), grupoAtual);
+    public void excluirGrupo(
+            Authentication authentication,
+            @RequestHeader(value = "X-Kofre-Perfil-Id", required = false) String perfilId,
+            @PathVariable String grupoAtual) {
+        categoriaService.excluirGrupo(obterUsuarioId(authentication), perfilId, grupoAtual);
     }
 }

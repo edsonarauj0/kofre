@@ -63,7 +63,12 @@ public class ConfiguracaoSeguranca {
                                 "/swagger-ui/**",
                                 "/api-docs/**",
                                 "/v3/api-docs/**",
-                                "/webhook/telegram")
+                                "/webhook/telegram",
+                                "/api/v1/autenticacao/login",
+                                "/api/v1/autenticacao/cadastro",
+                                "/api/v1/autenticacao/refresh",
+                                "/api/v1/autenticacao/logout",
+                                "/api/v1/autenticacao/csrf")
                         .permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/**")
                         .permitAll()

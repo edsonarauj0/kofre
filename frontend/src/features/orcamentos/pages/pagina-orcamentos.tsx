@@ -1,5 +1,7 @@
 import { IconAlertTriangle, IconScale } from "@tabler/icons-react"
 
+import { useAuth } from "@/app/auth"
+import { usePerfilFinanceiro } from "@/app/perfil-financeiro"
 import { Badge } from "@/components/ui/badge"
 import {
   Card,
@@ -9,11 +11,15 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
-import { dadosIniciais } from "@/shared/lib/dados-mock"
+import { obterDadosDoPerfilFinanceiro } from "@/shared/lib/dados-por-perfil"
 import { formatarMoeda } from "@/shared/lib/formatadores"
 import { CabecalhoPagina } from "@/shared/components/cabecalho-pagina"
 
 export function PaginaOrcamentos() {
+  const { nome, email } = useAuth()
+  const { perfilAtivo } = usePerfilFinanceiro()
+  const dadosPerfil = obterDadosDoPerfilFinanceiro(perfilAtivo, nome, email)
+
   return (
     <div className="space-y-6">
       <CabecalhoPagina
@@ -59,7 +65,7 @@ export function PaginaOrcamentos() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {dadosIniciais.orcamentos.map((orcamento) => {
+          {dadosPerfil.orcamentos.map((orcamento) => {
             const percentual = (orcamento.realizado / orcamento.planejado) * 100
             const excedeu = percentual >= 100
             return (
@@ -89,6 +95,11 @@ export function PaginaOrcamentos() {
               </div>
             )
           })}
+          {dadosPerfil.orcamentos.length === 0 ? (
+            <div className="rounded-md border border-border/70 p-4 text-sm text-muted-foreground">
+              Este perfil ainda nao possui orcamentos configurados.
+            </div>
+          ) : null}
         </CardContent>
       </Card>
     </div>

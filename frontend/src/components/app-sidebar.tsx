@@ -11,7 +11,6 @@ import {
   IconReceipt2,
   IconSettings,
   IconTargetArrow,
-  IconWallet,
 } from "@tabler/icons-react"
 
 import { NavMain } from "@/components/nav-main"
@@ -40,23 +39,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       email: email ?? dadosIniciais.usuario.email,
       avatar: dadosIniciais.usuario.avatar,
     },
-    teams: [
-      {
-        name: "Kofre",
-        logo: <IconWallet />,
-        plan: "Pessoal",
-      },
-      {
-        name: "Patrimonio",
-        logo: <IconChartDonut3 />,
-        plan: "Analise",
-      },
-      {
-        name: "Planejamento",
-        logo: <IconTargetArrow />,
-        plan: "Metas",
-      },
-    ],
     navMain: [
       {
         title: "Dashboard",
@@ -130,7 +112,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   return (
     <Sidebar collapsible="icon" variant="inset" {...props}>
       <SidebarHeader>
-        <TeamSwitcher teams={data.teams} />
+        <TeamSwitcher />
         <BuscaGlobalTransacoes />
       </SidebarHeader>
       <SidebarContent>

@@ -1,6 +1,7 @@
 package com.kofre.interfaces.rest;
 
 import com.kofre.application.dto.AuthDtos.CadastroRequest;
+import com.kofre.application.dto.AuthDtos.AtualizarPreferenciasRequest;
 import com.kofre.application.dto.AuthDtos.LoginRequest;
 import com.kofre.application.dto.AuthDtos.RefreshTokenRequest;
 import com.kofre.application.dto.AuthDtos.TokenResponse;
@@ -20,6 +21,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -78,6 +80,14 @@ public class AutenticacaoController {
     @Operation(summary = "Obter usuário autenticado da sessão atual")
     public UsuarioAutenticadoResponse sessao(Authentication authentication) {
         return authService.obterSessaoPorEmail(authentication.getName());
+    }
+
+    @PutMapping("/preferencias")
+    @Operation(summary = "Atualizar preferências do usuário autenticado")
+    public UsuarioAutenticadoResponse atualizarPreferencias(
+            Authentication authentication,
+            @RequestBody @Valid AtualizarPreferenciasRequest request) {
+        return authService.atualizarPreferencias(authentication.getName(), request);
     }
 
     @GetMapping("/csrf")

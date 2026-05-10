@@ -10,6 +10,7 @@ import com.kofre.application.dto.FaturaImportacaoDtos.ResumoAnaliseResponse;
 import com.kofre.application.dto.TransacaoDtos.TransacaoRequest;
 import com.kofre.domain.model.Categoria;
 import com.kofre.domain.model.Conta;
+import com.kofre.domain.model.PerfilFinanceiro;
 import com.kofre.domain.model.TipoCategoria;
 import com.kofre.domain.model.TipoDespesaCategoria;
 import com.kofre.domain.model.TipoTransacao;
@@ -75,9 +76,10 @@ public class FaturaCartaoImportacaoService {
     private final CategoriaRepository categoriaRepository;
     private final TransacaoService transacaoService;
     private final GeminiFaturaClassifierClient geminiFaturaClassifierClient;
+    private final PerfilFinanceiroService perfilFinanceiroService;
 
     @Transactional(readOnly = true)
-    public AnaliseFaturaResponse analisar(UUID usuarioId, String contaId, MultipartFile arquivo) {
+    public AnaliseFaturaResponse analisar(UUID usuarioId, String perfilId, String contaId, MultipartFile arquivo) {
         if (arquivo == null || arquivo.isEmpty()) {
             throw new RegraDeNegocioException("Envie um arquivo PDF de fatura para continuar");
         }
@@ -87,10 +89,13 @@ public class FaturaCartaoImportacaoService {
             throw new RegraDeNegocioException("A importação de fatura aceita apenas arquivos PDF");
         }
 
-        Conta conta = buscarConta(usuarioId, contaId);
+        PerfilFinanceiro perfilFinanceiro = perfilFinanceiroService.resolver(usuarioId, perfilId);
+        Conta conta = buscarConta(usuarioId, perfilFinanceiro.getId(), contaId);
         String texto = extrairTextoPdf(arquivo);
         FaturaParseResult parseResult = parsearFatura(texto, nomeArquivo);
-        List<Categoria> categorias = categoriaRepository.findByUsuarioIdAndExcluidoFalseOrderByNomeAsc(usuarioId);
+        List<Categoria> categorias = categoriaRepository.findByUsuarioIdAndPerfilFinanceiroIdAndExcluidoFalseOrderByNomeAsc(
+                usuarioId,
+                perfilFinanceiro.getId());
         ClassificacaoResult classificacao = classificarItens(parseResult.itens(), categorias);
 
         List<ItemPreviewResponse> itensPreview = parseResult.itens().stream()
@@ -149,8 +154,9 @@ public class FaturaCartaoImportacaoService {
     }
 
     @Transactional
-    public ProcessarFaturaResponse processar(UUID usuarioId, ProcessarFaturaRequest request) {
-        Conta conta = buscarConta(usuarioId, request.contaId());
+    public ProcessarFaturaResponse processar(UUID usuarioId, String perfilId, ProcessarFaturaRequest request) {
+        PerfilFinanceiro perfilFinanceiro = perfilFinanceiroService.resolver(usuarioId, perfilId);
+        Conta conta = buscarConta(usuarioId, perfilFinanceiro.getId(), request.contaId());
         Usuario usuario = usuarioRepository.findById(usuarioId)
                 .orElseThrow(() -> new RegraDeNegocioException("Usuário não encontrado"));
 
@@ -162,7 +168,9 @@ public class FaturaCartaoImportacaoService {
             throw new RegraDeNegocioException("Selecione ao menos um lançamento para processar");
         }
 
-        List<Categoria> categorias = new ArrayList<>(categoriaRepository.findByUsuarioIdAndExcluidoFalseOrderByNomeAsc(usuarioId));
+        List<Categoria> categorias = new ArrayList<>(categoriaRepository.findByUsuarioIdAndPerfilFinanceiroIdAndExcluidoFalseOrderByNomeAsc(
+                usuarioId,
+                perfilFinanceiro.getId()));
         List<String> transacoesCriadasIds = new ArrayList<>();
         List<String> categoriasCriadasNomes = new ArrayList<>();
         BigDecimal valorTotal = BigDecimal.ZERO;
@@ -171,7 +179,7 @@ public class FaturaCartaoImportacaoService {
             boolean categoriaJaExistiaPorNome = item.categoriaId() != null && !item.categoriaId().isBlank()
                     || categorias.stream().anyMatch(categoria ->
                             normalizar(categoria.getNome()).equals(normalizar(item.categoriaNome())));
-            Categoria categoria = resolverOuCriarCategoria(usuario, categorias, item);
+            Categoria categoria = resolverOuCriarCategoria(usuario, perfilFinanceiro, categorias, item);
             if (categorias.stream().noneMatch(existente -> existente.getId().equals(categoria.getId()))) {
                 categorias.add(categoria);
             }
@@ -181,14 +189,16 @@ public class FaturaCartaoImportacaoService {
                 }
             }
 
-            Transacao transacao = transacaoService.criar(usuarioId, new TransacaoRequest(
+            Transacao transacao = transacaoService.criar(usuarioId, perfilId, new TransacaoRequest(
                     montarDescricao(item),
                     TipoTransacao.DESPESA,
                     item.valor().setScale(2, RoundingMode.HALF_UP),
                     item.dataLancamento(),
                     montarObservacao(item, request.referencia(), request.cartaoFinal()),
                     conta.getId().toString(),
-                    categoria.getId().toString()));
+                    categoria.getId().toString(),
+                    null,
+                    null));
 
             transacoesCriadasIds.add(transacao.getId().toString());
             valorTotal = valorTotal.add(item.valor());
@@ -205,8 +215,11 @@ public class FaturaCartaoImportacaoService {
                 transacoesCriadasIds);
     }
 
-    private Conta buscarConta(UUID usuarioId, String contaId) {
-        return contaRepository.findByIdAndUsuarioIdAndExcluidoFalse(UUID.fromString(contaId), usuarioId)
+    private Conta buscarConta(UUID usuarioId, UUID perfilFinanceiroId, String contaId) {
+        return contaRepository.findByIdAndUsuarioIdAndPerfilFinanceiroIdAndExcluidoFalse(
+                        UUID.fromString(contaId),
+                        usuarioId,
+                        perfilFinanceiroId)
                 .orElseThrow(() -> new RegraDeNegocioException("Conta ou cartão não encontrado"));
     }
 
@@ -562,13 +575,20 @@ public class FaturaCartaoImportacaoService {
         return false;
     }
 
-    private Categoria resolverOuCriarCategoria(Usuario usuario, List<Categoria> categorias, ItemProcessarRequest item) {
+    private Categoria resolverOuCriarCategoria(
+            Usuario usuario,
+            PerfilFinanceiro perfilFinanceiro,
+            List<Categoria> categorias,
+            ItemProcessarRequest item) {
         if (item.categoriaId() != null && !item.categoriaId().isBlank()) {
             UUID categoriaId = UUID.fromString(item.categoriaId());
             return categorias.stream()
                     .filter(categoria -> categoria.getId().equals(categoriaId))
                     .findFirst()
-                    .orElseGet(() -> categoriaRepository.findByIdAndUsuarioIdAndExcluidoFalse(categoriaId, usuario.getId())
+                    .orElseGet(() -> categoriaRepository.findByIdAndUsuarioIdAndPerfilFinanceiroIdAndExcluidoFalse(
+                                    categoriaId,
+                                    usuario.getId(),
+                                    perfilFinanceiro.getId())
                             .orElseThrow(() -> new RegraDeNegocioException("Categoria selecionada não encontrada")));
         }
 
@@ -592,6 +612,7 @@ public class FaturaCartaoImportacaoService {
                     categoria.setOcultarRelatorios(false);
                     categoria.setTipoDespesa(parseTipoDespesa(item.tipoDespesaCategoria()));
                     categoria.setUsuario(usuario);
+                    categoria.setPerfilFinanceiro(perfilFinanceiro);
                     Categoria salva = categoriaRepository.save(categoria);
                     categorias.add(salva);
                     return salva;

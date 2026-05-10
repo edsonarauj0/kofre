@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RequestHeader;
 
 @RestController
 @RequestMapping("/api/v1/transacoes")
@@ -32,8 +33,10 @@ public class TransacaoController extends BaseController {
 
     @GetMapping
     @Operation(summary = "Listar transações do usuário")
-    public List<TransacaoResponse> listar(Authentication authentication) {
-        return transacaoService.listar(obterUsuarioId(authentication))
+    public List<TransacaoResponse> listar(
+            Authentication authentication,
+            @RequestHeader(value = "X-Kofre-Perfil-Id", required = false) String perfilId) {
+        return transacaoService.listar(obterUsuarioId(authentication), perfilId)
                 .stream()
                 .map(transacaoMapper::toResponse)
                 .toList();
@@ -42,24 +45,31 @@ public class TransacaoController extends BaseController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Criar transação")
-    public TransacaoResponse criar(Authentication authentication, @RequestBody @Valid TransacaoRequest request) {
-        return transacaoMapper.toResponse(transacaoService.criar(obterUsuarioId(authentication), request));
+    public TransacaoResponse criar(
+            Authentication authentication,
+            @RequestHeader(value = "X-Kofre-Perfil-Id", required = false) String perfilId,
+            @RequestBody @Valid TransacaoRequest request) {
+        return transacaoMapper.toResponse(transacaoService.criar(obterUsuarioId(authentication), perfilId, request));
     }
 
     @PutMapping("/{transacaoId}")
     @Operation(summary = "Atualizar transação")
     public TransacaoResponse atualizar(
             Authentication authentication,
+            @RequestHeader(value = "X-Kofre-Perfil-Id", required = false) String perfilId,
             @PathVariable String transacaoId,
             @RequestBody @Valid TransacaoRequest request) {
         return transacaoMapper.toResponse(
-                transacaoService.atualizar(obterUsuarioId(authentication), java.util.UUID.fromString(transacaoId), request));
+                transacaoService.atualizar(obterUsuarioId(authentication), perfilId, java.util.UUID.fromString(transacaoId), request));
     }
 
     @DeleteMapping("/{transacaoId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "Excluir transação")
-    public void excluir(Authentication authentication, @PathVariable String transacaoId) {
-        transacaoService.excluir(obterUsuarioId(authentication), java.util.UUID.fromString(transacaoId));
+    public void excluir(
+            Authentication authentication,
+            @RequestHeader(value = "X-Kofre-Perfil-Id", required = false) String perfilId,
+            @PathVariable String transacaoId) {
+        transacaoService.excluir(obterUsuarioId(authentication), perfilId, java.util.UUID.fromString(transacaoId));
     }
 }
