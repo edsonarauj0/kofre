@@ -9,6 +9,7 @@ import {
   IconArrowRight,
   IconArrowsTransferUpDown,
   IconCalendarMonth,
+  IconChevronLeft,
   IconChevronRight,
   IconDownload,
   IconFileImport,
@@ -25,6 +26,7 @@ import { usePerfilFinanceiro } from "@/app/perfil-financeiro"
 import {
   criarCategoriaApi,
   criarTransacaoApi,
+  excluirTransacaoApi,
   listarCategoriasApi,
   listarTransacoesApi,
 } from "@/features/transacoes/api/transacoes-api"
@@ -244,6 +246,8 @@ export function PaginaTransacoes() {
   const [filtroRecorrencia, setFiltroRecorrencia] =
     React.useState<FiltroRecorrencia>("TODOS")
   const [selecionadas, setSelecionadas] = React.useState<string[]>([])
+  const [paginaAtual, setPaginaAtual] = React.useState(1)
+  const [confirmacaoExclusaoEmLoteAberta, setConfirmacaoExclusaoEmLoteAberta] = React.useState(false)
   const [erroFormularioAvancado, setErroFormularioAvancado] = React.useState<string | null>(
     null
   )
@@ -515,6 +519,19 @@ export function PaginaTransacoes() {
     busca,
   ])
 
+  const ITENS_POR_PAGINA = 20
+
+  const totalPaginas = Math.max(1, Math.ceil(transacoesFiltradas.length / ITENS_POR_PAGINA))
+
+  React.useEffect(() => {
+    setPaginaAtual(1)
+  }, [mesReferencia, secaoAtiva, filtroTipo, filtroContaId, filtroCategoriaId, filtroRecorrencia, busca])
+
+  const transacoesPaginadas = React.useMemo(() => {
+    const inicio = (paginaAtual - 1) * ITENS_POR_PAGINA
+    return transacoesFiltradas.slice(inicio, inicio + ITENS_POR_PAGINA)
+  }, [transacoesFiltradas, paginaAtual])
+
   React.useEffect(() => {
     setSelecionadas((atual) => {
       const proximas = atual.filter((id) =>
@@ -542,7 +559,7 @@ export function PaginaTransacoes() {
       }
     >()
 
-    transacoesFiltradas.forEach((item) => {
+    transacoesPaginadas.forEach((item) => {
       const grupo = grupos.get(item.data)
       if (grupo) {
         grupo.itens.push(item)
@@ -560,7 +577,7 @@ export function PaginaTransacoes() {
     return Array.from(grupos.values()).sort(
       (a, b) => obterDataLocal(b.data).getTime() - obterDataLocal(a.data).getTime()
     )
-  }, [transacoesFiltradas])
+  }, [transacoesPaginadas])
 
   const totais = React.useMemo(() => {
     const receitas = transacoesFiltradas
@@ -586,9 +603,11 @@ export function PaginaTransacoes() {
     filtroRecorrencia !== "TODOS",
   ].filter(Boolean).length
 
-  const todasVisiveisSelecionadas =
-    transacoesFiltradas.length > 0 &&
-    transacoesFiltradas.every((item) => selecionadas.includes(item.id))
+  const todasPaginadasSelecionadas =
+    transacoesPaginadas.length > 0 &&
+    transacoesPaginadas.every((item) => selecionadas.includes(item.id))
+
+  const todasVisiveisSelecionadas = todasPaginadasSelecionadas
 
   const transacoesSelecionadas = transacoesFiltradas.filter((item) =>
     selecionadas.includes(item.id)
@@ -656,17 +675,29 @@ export function PaginaTransacoes() {
   }
 
   const alternarSelecionarTodas = () => {
-    if (todasVisiveisSelecionadas) {
+    if (todasPaginadasSelecionadas) {
       setSelecionadas((atual) =>
-        atual.filter((id) => !transacoesFiltradas.some((item) => item.id === id))
+        atual.filter((id) => !transacoesPaginadas.some((item) => item.id === id))
       )
       return
     }
 
     setSelecionadas((atual) => [
-      ...new Set([...atual, ...transacoesFiltradas.map((item) => item.id)]),
+      ...new Set([...atual, ...transacoesPaginadas.map((item) => item.id)]),
     ])
   }
+
+  const excluirEmLoteMutation = useMutation({
+    mutationFn: async (ids: string[]) => {
+      await Promise.all(ids.map((id) => excluirTransacaoApi(id)))
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["transacoes"] })
+      await queryClient.invalidateQueries({ queryKey: ["contas"] })
+      setSelecionadas([])
+      setConfirmacaoExclusaoEmLoteAberta(false)
+    },
+  })
 
   const limparFiltros = () => {
     setFiltroTipo("TODOS")
@@ -1454,11 +1485,21 @@ export function PaginaTransacoes() {
           {selecionadas.length > 0 ? (
             <div className="flex flex-wrap items-center justify-between gap-2 border border-border/70 bg-muted/15 px-3 py-2 text-sm">
               <span>
-                {selecionadas.length} transacao(oes) selecionada(s) neste periodo.
+                {selecionadas.length} transacao(oes) selecionada(s).
               </span>
-              <Button size="sm" variant="outline" onClick={() => setSelecionadas([])}>
-                Limpar selecao
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => setConfirmacaoExclusaoEmLoteAberta(true)}
+                >
+                  <IconTrash className="size-3.5" />
+                  Excluir {selecionadas.length} selecionada(s)
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setSelecionadas([])}>
+                  Limpar selecao
+                </Button>
+              </div>
             </div>
           ) : null}
 
@@ -1480,8 +1521,8 @@ export function PaginaTransacoes() {
               <div className="text-right">Valor</div>
               <label className="flex justify-end">
                 <Checkbox
-                  aria-label="Selecionar todas as transacoes visiveis"
-                  checked={todasVisiveisSelecionadas}
+                  aria-label="Selecionar todas as transacoes da pagina"
+                  checked={todasPaginadasSelecionadas}
                   onCheckedChange={() => alternarSelecionarTodas()}
                 />
               </label>
@@ -1631,8 +1672,100 @@ export function PaginaTransacoes() {
               ))
             )}
           </div>
+
+          {totalPaginas > 1 ? (
+            <div className="flex items-center justify-between gap-4 pt-2">
+              <p className="text-xs text-muted-foreground">
+                Pagina {paginaAtual} de {totalPaginas} &middot; {transacoesFiltradas.length} lancamentos
+              </p>
+              <div className="flex items-center gap-1">
+                <Button
+                  size="icon-sm"
+                  variant="outline"
+                  disabled={paginaAtual === 1}
+                  onClick={() => setPaginaAtual((p) => Math.max(1, p - 1))}
+                >
+                  <IconChevronLeft className="size-4" />
+                  <span className="sr-only">Pagina anterior</span>
+                </Button>
+                {Array.from({ length: totalPaginas }, (_, i) => i + 1)
+                  .filter((p) => p === 1 || p === totalPaginas || Math.abs(p - paginaAtual) <= 2)
+                  .reduce<(number | "...")[]>((acc, p, idx, arr) => {
+                    if (idx > 0 && (arr[idx - 1] ?? 0) < p - 1) {
+                      acc.push("...")
+                    }
+                    acc.push(p)
+                    return acc
+                  }, [])
+                  .map((item, idx) =>
+                    item === "..." ? (
+                      <span key={`ellipsis-${idx}`} className="px-1 text-xs text-muted-foreground">
+                        ...
+                      </span>
+                    ) : (
+                      <Button
+                        key={item}
+                        size="icon-sm"
+                        variant={paginaAtual === item ? "secondary" : "outline"}
+                        onClick={() => setPaginaAtual(item as number)}
+                      >
+                        {item}
+                      </Button>
+                    )
+                  )}
+                <Button
+                  size="icon-sm"
+                  variant="outline"
+                  disabled={paginaAtual === totalPaginas}
+                  onClick={() => setPaginaAtual((p) => Math.min(totalPaginas, p + 1))}
+                >
+                  <IconChevronRight className="size-4" />
+                  <span className="sr-only">Proxima pagina</span>
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
+
+      <Dialog
+        open={confirmacaoExclusaoEmLoteAberta}
+        onOpenChange={setConfirmacaoExclusaoEmLoteAberta}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Excluir transacoes selecionadas</DialogTitle>
+            <DialogDescription>
+              Essa acao remove permanentemente as {selecionadas.length} transacao(oes) selecionadas e atualiza os saldos das contas envolvidas.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+            <p className="font-semibold">Atencao: esta acao nao pode ser desfeita.</p>
+            <p className="mt-1 text-xs text-destructive/80">
+              {selecionadas.length} transacao(oes) sera(ao) excluida(s) permanentemente.
+            </p>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setConfirmacaoExclusaoEmLoteAberta(false)}
+              disabled={excluirEmLoteMutation.isPending}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={excluirEmLoteMutation.isPending}
+              onClick={() => void excluirEmLoteMutation.mutateAsync(selecionadas)}
+            >
+              <IconTrash className="size-4" />
+              {excluirEmLoteMutation.isPending ? "Excluindo..." : `Excluir ${selecionadas.length}`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

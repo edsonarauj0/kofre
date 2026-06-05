@@ -1,7 +1,7 @@
+import * as React from "react"
+import { useQuery } from "@tanstack/react-query"
 import { IconAlertTriangle, IconScale } from "@tabler/icons-react"
 
-import { useAuth } from "@/app/auth"
-import { usePerfilFinanceiro } from "@/app/perfil-financeiro"
 import { Badge } from "@/components/ui/badge"
 import {
   Card,
@@ -11,14 +11,66 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
-import { obterDadosDoPerfilFinanceiro } from "@/shared/lib/dados-por-perfil"
+import { listarCategoriasApi, listarTransacoesApi } from "@/features/transacoes/api/transacoes-api"
+import { listarContasApi } from "@/features/contas/api/contas-api"
 import { formatarMoeda } from "@/shared/lib/formatadores"
 import { CabecalhoPagina } from "@/shared/components/cabecalho-pagina"
 
+function obterDataLocal(dataIso: string) {
+  const [ano, mes, dia] = dataIso.split("-").map(Number)
+  return new Date(ano ?? 0, (mes ?? 1) - 1, dia ?? 1)
+}
+
 export function PaginaOrcamentos() {
-  const { nome, email } = useAuth()
-  const { perfilAtivo } = usePerfilFinanceiro()
-  const dadosPerfil = obterDadosDoPerfilFinanceiro(perfilAtivo, nome, email)
+  const contasQuery = useQuery({
+    queryKey: ["contas"],
+    queryFn: listarContasApi,
+  })
+  const categoriasQuery = useQuery({
+    queryKey: ["categorias"],
+    queryFn: listarCategoriasApi,
+  })
+  const transacoesQuery = useQuery({
+    queryKey: ["transacoes", contasQuery.data, categoriasQuery.data],
+    queryFn: () =>
+      listarTransacoesApi(categoriasQuery.data ?? [], contasQuery.data ?? []),
+    enabled: Boolean(contasQuery.data && categoriasQuery.data),
+  })
+
+  const transacoes = transacoesQuery.data ?? []
+
+  const agora = new Date()
+  const mesAtual = agora.getMonth()
+  const anoAtual = agora.getFullYear()
+
+  // Gastos reais do mes atual agrupados por categoria
+  const gastosPorCategoria = React.useMemo(() => {
+    return transacoes
+      .filter((item) => {
+        const data = obterDataLocal(item.data)
+        return (
+          item.tipo === "despesa" &&
+          data.getMonth() === mesAtual &&
+          data.getFullYear() === anoAtual
+        )
+      })
+      .reduce<Map<string, number>>((acc, item) => {
+        const cat = item.categoria || "Sem categoria"
+        acc.set(cat, (acc.get(cat) ?? 0) + item.valor)
+        return acc
+      }, new Map())
+  }, [transacoes, mesAtual, anoAtual])
+
+  const orcamentosCalculados = React.useMemo(() => {
+    return Array.from(gastosPorCategoria.entries())
+      .map(([categoria, realizado]) => ({
+        categoria,
+        realizado,
+        // Sem API de orcamentos: planejado = 0 indica sem limite configurado
+        planejado: 0,
+      }))
+      .sort((a, b) => b.realizado - a.realizado)
+  }, [gastosPorCategoria])
 
   return (
     <div className="space-y-6">
@@ -59,47 +111,49 @@ export function PaginaOrcamentos() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Comparativo por categoria</CardTitle>
+          <CardTitle>Gastos do mes por categoria</CardTitle>
           <CardDescription>
-            Monitoramento do consumo e dos limites configurados.
+            Despesas reais registradas neste mes, agrupadas por categoria.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {dadosPerfil.orcamentos.map((orcamento) => {
-            const percentual = (orcamento.realizado / orcamento.planejado) * 100
-            const excedeu = percentual >= 100
-            return (
-              <div
-                key={orcamento.id}
-                className="rounded-md border border-border/70 p-4"
-              >
-                <div className="mb-3 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-                  <div>
-                    <p className="text-sm font-semibold">{orcamento.categoria}</p>
-                    <p className="text-xs text-muted-foreground">
-                      Planejado {formatarMoeda(orcamento.planejado)} • Realizado{" "}
-                      {formatarMoeda(orcamento.realizado)}
-                    </p>
-                  </div>
-                  <Badge variant={excedeu ? "destructive" : "secondary"}>
-                    Alerta {orcamento.alerta}%
-                  </Badge>
-                </div>
-                <Progress value={percentual} />
-                {excedeu ? (
-                  <div className="mt-3 flex items-center gap-2 text-xs text-destructive">
-                    <IconAlertTriangle className="size-4" />
-                    Categoria acima do limite mensal configurado.
-                  </div>
-                ) : null}
-              </div>
-            )
-          })}
-          {dadosPerfil.orcamentos.length === 0 ? (
+          {transacoesQuery.isLoading ? (
+            <p className="text-sm text-muted-foreground">Carregando...</p>
+          ) : orcamentosCalculados.length === 0 ? (
             <div className="rounded-md border border-border/70 p-4 text-sm text-muted-foreground">
-              Este perfil ainda nao possui orcamentos configurados.
+              Nenhuma despesa registrada neste mes. Os gastos por categoria aparecerao aqui conforme as transacoes forem lancadas.
             </div>
-          ) : null}
+          ) : (
+            orcamentosCalculados.map((orcamento) => {
+              const totalMes = Array.from(gastosPorCategoria.values()).reduce(
+                (t, v) => t + v,
+                0
+              )
+              const percentual =
+                totalMes > 0 ? (orcamento.realizado / totalMes) * 100 : 0
+
+              return (
+                <div
+                  key={orcamento.categoria}
+                  className="rounded-md border border-border/70 p-4"
+                >
+                  <div className="mb-3 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+                    <div>
+                      <p className="text-sm font-semibold">{orcamento.categoria}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {formatarMoeda(orcamento.realizado)} •{" "}
+                        {percentual.toFixed(0)}% do total de despesas do mes
+                      </p>
+                    </div>
+                    <Badge variant="secondary">
+                      {percentual.toFixed(0)}%
+                    </Badge>
+                  </div>
+                  <Progress value={percentual} />
+                </div>
+              )
+            })
+          )}
         </CardContent>
       </Card>
     </div>

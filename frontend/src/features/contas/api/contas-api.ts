@@ -40,3 +40,19 @@ export async function criarContaApi(payload: CriarContaRequest) {
   const { data } = await http.post<ContaResponseApi>("/contas", payload)
   return mapearConta(data)
 }
+
+export async function excluirContaApi(contaId: string) {
+  await http.delete(`/contas/${contaId}`)
+}
+
+export async function atualizarContaApi(contaId: string, payload: { nome: string; instituicao: string; saldoAtual: number }) {
+  const { data } = await http.patch<ContaResponseApi>(`/contas/${contaId}`, payload)
+  return mapearConta(data)
+}
+
+export async function recalcularSaldoContaApi(contaId: string) {
+  const { data } = await http.post<ContaResponseApi>(`/contas/${contaId}/recalcular-saldo`)
+  return mapearConta(data)
+}
+
+

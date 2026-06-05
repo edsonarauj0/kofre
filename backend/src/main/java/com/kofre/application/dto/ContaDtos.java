@@ -17,6 +17,12 @@ public final class ContaDtos {
             @NotNull BigDecimal saldoAtual) {
     }
 
+    public record ContaUpdateRequest(
+            @NotBlank String nome,
+            @NotBlank String instituicao,
+            @NotNull BigDecimal saldoAtual) {
+    }
+
     public record ContaResponse(
             String id,
             String nome,

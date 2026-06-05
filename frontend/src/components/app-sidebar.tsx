@@ -47,19 +47,19 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         isActive: pathname === "/",
       },
       {
-        title: "Transacoes",
+        title: "Transações",
         url: "/transacoes",
         icon: <IconReceipt2 />,
         isActive: pathname === "/transacoes",
       },
       {
-        title: "Contas e cartoes",
+        title: "Contas e cartões",
         url: "/contas",
         icon: <IconBuildingBank />,
         isActive: pathname === "/contas",
       },
       {
-        title: "Orcamentos",
+        title: "Orçamentos",
         url: "/orcamentos",
         icon: <IconFlag3 />,
         isActive: pathname === "/orcamentos",
@@ -77,7 +77,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         isActive: pathname === "/ia",
       },
       {
-        title: "Configuracoes",
+        title: "Configurações",
         url: "/configuracoes",
         icon: <IconSettings />,
         isActive: pathname === "/configuracoes",

@@ -37,7 +37,7 @@ import {
 
 import { listarContasApi } from "@/features/contas/api/contas-api"
 import { useAuth } from "@/app/auth"
-import { usePerfilFinanceiro } from "@/app/perfil-financeiro"
+
 import {
   listarCategoriasApi,
   listarTransacoesApi,
@@ -61,7 +61,7 @@ import {
 } from "@/components/ui/select"
 import { cn } from "@/lib/utils"
 import { LogoBanco } from "@/shared/components/logo-banco"
-import { obterDadosDoPerfilFinanceiro } from "@/shared/lib/dados-por-perfil"
+
 import {
   formatarData,
   formatarMoeda,
@@ -245,9 +245,8 @@ function CardWidget({
 
 export function PaginaDashboard() {
   const { nome, email } = useAuth()
-  const { perfilAtivo } = usePerfilFinanceiro()
   const [filtroAtivo, setFiltroAtivo] = React.useState<FiltroDashboard>("TODOS")
-  const [horizonteFuturo, setHorizonteFuturo] = React.useState<HorizonteFuturo>("6")
+  const [horizonteFuturo, setHorizonteFuturo] = React.useState<HorizonteFuturo>("3")
   const [customizacaoAberta, setCustomizacaoAberta] = React.useState(false)
   const [configuracaoWidgets, setConfiguracaoWidgets] =
     React.useState<ConfiguracaoWidget[]>(configuracaoWidgetPadrao)
@@ -271,12 +270,8 @@ export function PaginaDashboard() {
     enabled: Boolean(contasQuery.data && categoriasQuery.data),
   })
 
-  const dadosPerfil = obterDadosDoPerfilFinanceiro(perfilAtivo, nome, email)
-  const { metas, orcamentos, saude, serieMensal, gastosPorCategoria, cartoes: cartoesMock } =
-    dadosPerfil
-  const contas = contasQuery.data ?? dadosPerfil.contas
-  const transacoes = transacoesQuery.data ?? dadosPerfil.transacoes
-  const cartoes = cartoesMock
+  const contas = contasQuery.data ?? []
+  const transacoes = transacoesQuery.data ?? []
 
   const agora = new Date()
   const mesAtual = agora.getMonth()
@@ -288,6 +283,121 @@ export function PaginaDashboard() {
     const data = obterDataLocal(item.data)
     return data.getMonth() === mesAtual && data.getFullYear() === anoAtual
   })
+
+  // gastosPorCategoria calculado a partir das transacoes reais do mes
+  const gastosPorCategoria = React.useMemo(() => {
+    const totalDespesas = transacoesDoMes
+      .filter((item) => item.tipo === "despesa")
+      .reduce((total, item) => total + item.valor, 0)
+
+    const porCategoria = new Map<string, number>()
+    transacoesDoMes
+      .filter((item) => item.tipo === "despesa")
+      .forEach((item) => {
+        const cat = item.categoria || "Sem categoria"
+        porCategoria.set(cat, (porCategoria.get(cat) ?? 0) + item.valor)
+      })
+
+    return Array.from(porCategoria.entries())
+      .map(([categoria, valor]) => ({
+        categoria,
+        valor,
+        percentual: totalDespesas > 0 ? Math.round((valor / totalDespesas) * 100) : 0,
+      }))
+      .sort((a, b) => b.valor - a.valor)
+  }, [transacoesDoMes])
+
+  // serieMensal calculada a partir de transacoes reais (agrupadas por mes)
+  const serieMensal = React.useMemo(() => {
+    const agrupado = new Map<string, { mes: string; saldo: number; receitas: number; despesas: number }>()
+    transacoes.forEach((item) => {
+      const [ano, mesNum] = item.data.split("-").map(Number)
+      if (!ano || !mesNum) return
+      const chave = `${ano}-${String(mesNum).padStart(2, "0")}`
+      const rotulo = new Intl.DateTimeFormat("pt-BR", { month: "short" })
+        .format(new Date(ano, mesNum - 1, 1))
+        .replace(".", "")
+      const atual = agrupado.get(chave) ?? { mes: rotulo, saldo: 0, receitas: 0, despesas: 0 }
+      if (item.tipo === "receita") {
+        atual.receitas += item.valor
+        atual.saldo += item.valor
+      } else if (item.tipo === "despesa") {
+        atual.despesas += item.valor
+        atual.saldo -= item.valor
+      }
+      agrupado.set(chave, atual)
+    })
+    return Array.from(agrupado.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([, v]) => v)
+      .slice(-12)
+  }, [transacoes])
+
+  // saude calculada a partir de dados reais
+  const saude = React.useMemo(() => {
+    const totalReceitas = transacoesDoMes
+      .filter((item) => item.tipo === "receita")
+      .reduce((total, item) => total + item.valor, 0)
+    const totalDespesas = transacoesDoMes
+      .filter((item) => item.tipo === "despesa")
+      .reduce((total, item) => total + item.valor, 0)
+
+    if (totalReceitas === 0 && totalDespesas === 0) {
+      return {
+        pontuacao: 0,
+        nivel: "atencao" as const,
+        resumo: "Nenhum dado financeiro registrado neste mes.",
+      }
+    }
+
+    const taxaPoupanca = totalReceitas > 0
+      ? ((totalReceitas - totalDespesas) / totalReceitas) * 100
+      : -100
+
+    let pontuacao: number
+    let nivel: "excelente" | "boa" | "atencao"
+    let resumo: string
+
+    if (taxaPoupanca >= 20) {
+      pontuacao = Math.min(100, Math.round(60 + taxaPoupanca))
+      nivel = "excelente"
+      resumo = `Excelente controle financeiro. Voce esta poupando ${taxaPoupanca.toFixed(0)}% da receita.`
+    } else if (taxaPoupanca >= 0) {
+      pontuacao = Math.round(40 + taxaPoupanca)
+      nivel = "boa"
+      resumo = `Fluxo positivo no mes. Margem de ${taxaPoupanca.toFixed(0)}% entre receita e despesa.`
+    } else {
+      pontuacao = Math.max(0, Math.round(40 + taxaPoupanca))
+      nivel = "atencao"
+      resumo = `Despesas superam as receitas em ${Math.abs(taxaPoupanca).toFixed(0)}%. Revise os gastos.`
+    }
+
+    return { pontuacao, nivel, resumo }
+  }, [transacoesDoMes])
+
+  // metas e orcamentos: arrays vazios (sem API dedicada ainda)
+  const metas: Array<{ id: string; nome: string; valorAlvo: number; valorAtual: number; prazo: string; contribuicaoMensal: number; conta: string; status: "no-prazo" | "atencao" | "concluida" }> = []
+  const orcamentos: Array<{ id: string; categoria: string; planejado: number; realizado: number; alerta: 50 | 80 | 100 }> = []
+
+  // Calcula faturas de cartao a partir das contas do tipo cartao_credito
+  // e das despesas do mes registradas nelas.
+  const cartoes = React.useMemo(() => {
+    const contasCartao = contas.filter((conta) => conta.tipo === "cartao_credito")
+    return contasCartao.map((conta) => {
+      const faturaAtual = transacoesDoMes
+        .filter((item) => item.contaId === conta.id && item.tipo === "despesa")
+        .reduce((total, item) => total + item.valor, 0)
+      return {
+        id: conta.id,
+        nome: conta.nome,
+        bandeira: conta.instituicao,
+        // saldoAtual no cartao representa o limite disponivel retornado pelo backend.
+        // Como nao temos campo dedicado, usamos o valor absoluto.
+        limite: Math.abs(conta.saldoAtual),
+        faturaAtual,
+      }
+    })
+  }, [contas, transacoesDoMes])
 
   const receitas = transacoesDoMes
     .filter((item) => item.tipo === "receita")
@@ -301,9 +411,6 @@ export function PaginaDashboard() {
   const maiorCategoria = [...gastosPorCategoria].sort((a, b) => b.valor - a.valor)[0]
   const contaMaiorSaldo = [...contas].sort((a, b) => b.saldoAtual - a.saldoAtual)[0]
   const maiorFatura = [...cartoes].sort((a, b) => b.faturaAtual - a.faturaAtual)[0]
-  const cartaoProximoVencimento = [...cartoes].sort(
-    (a, b) => new Date(a.vencimento).getTime() - new Date(b.vencimento).getTime()
-  )[0]
   const parcelasFuturas = transacoes
     .filter((item) => item.parcelada && obterDataLocal(item.data).getTime() > hoje.getTime())
     .sort((a, b) => obterDataLocal(a.data).getTime() - obterDataLocal(b.data).getTime())
@@ -787,8 +894,12 @@ export function PaginaDashboard() {
         <CardMetrica
           titulo="Faturas de cartao"
           valor={formatarMoeda(totalFaturas)}
-          apoio={`${cartoes.length} cartoes monitorados neste ciclo`}
-          tendencia={`${cartoes.filter((cartao) => cartao.faturaAtual > 0).length} em aberto`}
+          apoio={
+            cartoes.length > 0
+              ? `${cartoes.length} ${cartoes.length === 1 ? "cartao monitorado" : "cartoes monitorados"} neste ciclo`
+              : "Nenhum cartao de credito cadastrado"
+          }
+          tendencia={`${cartoes.filter((cartao) => cartao.faturaAtual > 0).length} com gastos no mes`}
           icone={<IconCreditCard className="size-5" />}
           itens={[
             {
@@ -796,10 +907,8 @@ export function PaginaDashboard() {
               valor: maiorFatura ? formatarMoeda(maiorFatura.faturaAtual) : "R$ 0,00",
             },
             {
-              rotulo: "Vencimento mais proximo",
-              valor: cartaoProximoVencimento
-                ? formatarData(cartaoProximoVencimento.vencimento)
-                : "-",
+              rotulo: "Cartao com mais gastos",
+              valor: maiorFatura ? maiorFatura.nome : "-",
             },
           ]}
         />
