@@ -27,6 +27,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import com.kofre.interfaces.exception.RegraDeNegocioException;
+import com.kofre.interfaces.exception.SessaoInvalidaException;
 import com.kofre.interfaces.security.CookieAuthService;
 
 @RestController
@@ -79,6 +80,9 @@ public class AutenticacaoController {
     @GetMapping("/sessao")
     @Operation(summary = "Obter usuário autenticado da sessão atual")
     public UsuarioAutenticadoResponse sessao(Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new SessaoInvalidaException("Sessão inválida ou expirada. Faça login novamente.");
+        }
         return authService.obterSessaoPorEmail(authentication.getName());
     }
 
@@ -87,6 +91,9 @@ public class AutenticacaoController {
     public UsuarioAutenticadoResponse atualizarPreferencias(
             Authentication authentication,
             @RequestBody @Valid AtualizarPreferenciasRequest request) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new SessaoInvalidaException("Sessão inválida ou expirada. Faça login novamente.");
+        }
         return authService.atualizarPreferencias(authentication.getName(), request);
     }
 

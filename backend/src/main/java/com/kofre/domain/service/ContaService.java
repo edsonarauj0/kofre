@@ -72,6 +72,8 @@ public class ContaService {
         conta.setTipo(request.tipo());
         conta.setInstituicao(request.instituicao());
         conta.setSaldoAtual(request.saldoAtual());
+        conta.setDiaFechamento(request.diaFechamento());
+        conta.setDiaVencimento(request.diaVencimento());
         conta.setUsuario(usuario);
         conta.setPerfilFinanceiro(perfilFinanceiro);
         return contaRepository.save(conta);
@@ -89,6 +91,8 @@ public class ContaService {
         conta.setNome(request.nome());
         conta.setInstituicao(request.instituicao());
         conta.setSaldoAtual(request.saldoAtual());
+        conta.setDiaFechamento(request.diaFechamento());
+        conta.setDiaVencimento(request.diaVencimento());
         return contaRepository.save(conta);
     }
 

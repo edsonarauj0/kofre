@@ -57,7 +57,9 @@ import {
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
@@ -67,6 +69,7 @@ import { CabecalhoPagina } from "@/shared/components/cabecalho-pagina"
 import { LogoBanco } from "@/shared/components/logo-banco"
 import { formatarData, formatarMoeda, obterSimboloMoeda } from "@/shared/lib/formatadores"
 import type { TipoConta, Transacao } from "@/shared/types/financeiro"
+import { cn } from "@/lib/utils"
 
 const schema = z.object({
   descricao: z.string().min(3, "Informe uma descricao valida"),
@@ -77,6 +80,7 @@ const schema = z.object({
     .refine((valor) => Number(valor) > 0, "Informe um valor maior que zero"),
   contaId: z.string().min(1, "Selecione uma conta"),
   tipo: z.enum(["RECEITA", "DESPESA", "TRANSFERENCIA"]),
+  meioPagamento: z.string().optional(),
   dataLancamento: z.string().min(1, "Informe a data do lancamento"),
   observacao: z.string().max(240, "Use no maximo 240 caracteres").optional(),
   parcelada: z.boolean(),
@@ -113,6 +117,7 @@ const valoresIniciaisFormulario: FormularioTransacao = {
   categoriaId: "",
   contaId: "",
   valor: "",
+  meioPagamento: "",
   parcelada: false,
   quantidadeParcelas: "1",
   dividirTransacao: false,
@@ -222,6 +227,58 @@ function criarDivisaoExterna(): DivisaoFormulario {
     nome: "",
     valor: "",
   }
+}
+
+type OpcaoMeioPagamento = { valor: string; rotulo: string }
+
+function obterMeiosPagamentoPorConta(tipoConta?: string): OpcaoMeioPagamento[] {
+  switch (tipoConta) {
+    case "cartao_credito":
+      return [{ valor: "CREDITO", rotulo: "Crédito" }]
+    case "corrente":
+    case "poupanca":
+    case "carteira":
+      return [
+        { valor: "DEBITO", rotulo: "Débito" },
+        { valor: "PIX", rotulo: "Pix" },
+        { valor: "BOLETO", rotulo: "Boleto" },
+      ]
+    case "investimento":
+    case "cripto":
+      return [{ valor: "DEBITO", rotulo: "Débito" }]
+    default:
+      return [
+        { valor: "DEBITO", rotulo: "Débito" },
+        { valor: "CREDITO", rotulo: "Crédito" },
+        { valor: "PIX", rotulo: "Pix" },
+        { valor: "BOLETO", rotulo: "Boleto" },
+      ]
+  }
+}
+
+function calcularFaturaCartao(
+  dataLancamento: string,
+  diaFechamento: number
+): { mes: string; descricao: string } {
+  const [ano, mes, dia] = dataLancamento.split("-").map(Number)
+  if (!ano || !mes || !dia) return { mes: "", descricao: "" }
+
+  const diaCompra = dia
+  let anoFatura = ano
+  let mesFatura = mes
+
+  // Se a compra for após o dia de fechamento, vai para a fatura do próximo mês
+  if (diaCompra > diaFechamento) {
+    mesFatura = mes + 1
+    if (mesFatura > 12) {
+      mesFatura = 1
+      anoFatura = ano + 1
+    }
+  }
+
+  const dataFatura = new Date(anoFatura, mesFatura - 1, 1)
+  const descricao = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" }).format(dataFatura)
+  return { mes: `${String(mesFatura).padStart(2, "0")}/${anoFatura}`, descricao }
 }
 
 export function PaginaTransacoes() {
@@ -353,12 +410,43 @@ export function PaginaTransacoes() {
   const dividirTransacao = watch("dividirTransacao")
   const valorFormulario = watch("valor")
   const divisoesFormulario = watch("divisoes")
+  const contaIdFormulario = watch("contaId")
+  const meioPagamentoFormulario = watch("meioPagamento")
+  const dataLancamentoFormulario = watch("dataLancamento")
+
+  const contaSelecionadaFormulario = React.useMemo(
+    () => contas.find((c) => c.id === contaIdFormulario),
+    [contas, contaIdFormulario]
+  )
+
+  const meiosPagamentoDisponiveis = React.useMemo(
+    () => obterMeiosPagamentoPorConta(contaSelecionadaFormulario?.tipo),
+    [contaSelecionadaFormulario]
+  )
+
+  const faturaCalculada = React.useMemo(() => {
+    if (
+      contaSelecionadaFormulario?.tipo === "cartao_credito" &&
+      contaSelecionadaFormulario.diaFechamento &&
+      dataLancamentoFormulario
+    ) {
+      return calcularFaturaCartao(dataLancamentoFormulario, contaSelecionadaFormulario.diaFechamento)
+    }
+    return null
+  }, [contaSelecionadaFormulario, dataLancamentoFormulario])
 
   React.useEffect(() => {
     if (secaoAtiva === "transferencias") {
       setValue("tipo", "TRANSFERENCIA")
     }
   }, [secaoAtiva, setValue])
+
+  // Auto-seleciona meio de pagamento quando a conta muda
+  React.useEffect(() => {
+    const meios = obterMeiosPagamentoPorConta(contaSelecionadaFormulario?.tipo)
+    const primeirMeio = meios[0]?.valor ?? ""
+    setValue("meioPagamento", primeirMeio)
+  }, [contaSelecionadaFormulario, setValue])
 
   React.useEffect(() => {
     if (!dividirTransacao || !perfilAtivo) {
@@ -814,6 +902,7 @@ export function PaginaTransacoes() {
       valor: valorTotal,
       dataLancamento: valores.dataLancamento,
       observacao: valores.observacao,
+      meioPagamento: valores.meioPagamento ?? null,
       contaId: valores.contaId,
       categoriaId: valores.categoriaId,
       quantidadeParcelas:
@@ -1060,48 +1149,198 @@ export function PaginaTransacoes() {
                       ) : null}
                     </div>
 
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <Label className="text-xs font-medium">Valor em {moeda}</Label>
-                        <Input
-                          type="number"
-                          step="0.01"
-                          placeholder={`${obterSimboloMoeda(moeda)} 0,00`}
-                          {...register("valor")}
-                        />
-                        {errors.valor ? (
-                          <p className="text-xs text-destructive">{errors.valor.message}</p>
-                        ) : null}
-                      </div>
+                    {/* ── Conta / Cartão ─────────────────────────────── */}
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-medium">
+                        Conta ou cartão <span className="text-destructive">*</span>
+                      </Label>
+                      <Controller
+                        control={control}
+                        name="contaId"
+                        render={({ field }) => {
+                          const contasNormais = contas.filter(
+                            (c) => c.tipo !== "cartao_credito"
+                          )
+                          const cartoes = contas.filter(
+                            (c) => c.tipo === "cartao_credito"
+                          )
 
-                      <div className="space-y-1.5">
-                        <Label className="text-xs font-medium">Conta</Label>
-                        <Controller
-                          control={control}
-                          name="contaId"
-                          render={({ field }) => (
+                          const rotulos: Record<string, string> = {
+                            corrente: "Corrente",
+                            poupanca: "Poupança",
+                            investimento: "Investimento",
+                            carteira: "Carteira",
+                            cripto: "Cripto",
+                          }
+
+                          const contaSel = contas.find((c) => c.id === field.value)
+
+                          return (
                             <Select value={field.value} onValueChange={field.onChange}>
-                              <SelectTrigger>
-                                <SelectValue placeholder="Selecione" />
+                              <SelectTrigger className="h-auto min-h-10 w-full">
+                                {contaSel ? (
+                                  <div className="flex items-center gap-2.5 py-1">
+                                    <LogoBanco
+                                      instituicao={contaSel.instituicao}
+                                      tamanho="sm"
+                                    />
+                                    <div className="min-w-0 text-left">
+                                      <p className="text-sm font-medium leading-none">
+                                        {contaSel.nome}
+                                      </p>
+                                      <p className="mt-0.5 text-xs text-muted-foreground">
+                                        {contaSel.tipo === "cartao_credito"
+                                          ? `Limite ${formatarMoeda(contaSel.saldoAtual)}`
+                                          : `Saldo ${formatarMoeda(contaSel.saldoAtual)}`}
+                                        {contaSel.diaFechamento
+                                          ? ` · Fecha dia ${contaSel.diaFechamento}`
+                                          : ""}
+                                      </p>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <SelectValue placeholder="Selecione uma conta ou cartão" />
+                                )}
                               </SelectTrigger>
                               <SelectContent>
-                                {contas.map((conta) => (
-                                  <SelectItem key={conta.id} value={conta.id}>
-                                    <div className="flex items-center gap-2">
-                                      <LogoBanco instituicao={conta.instituicao} tamanho="sm" />
-                                      <span>{conta.nome}</span>
-                                    </div>
-                                  </SelectItem>
-                                ))}
+                                {contasNormais.length > 0 && (
+                                  <SelectGroup>
+                                    <SelectLabel className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">
+                                      Contas
+                                    </SelectLabel>
+                                    {contasNormais.map((conta) => (
+                                      <SelectItem
+                                        key={conta.id}
+                                        value={conta.id}
+                                        className="py-2"
+                                      >
+                                        <div className="flex items-center gap-2.5">
+                                          <LogoBanco
+                                            instituicao={conta.instituicao}
+                                            tamanho="sm"
+                                          />
+                                          <div className="min-w-0">
+                                            <p className="text-sm font-medium leading-none">
+                                              {conta.nome}
+                                            </p>
+                                            <p className="mt-0.5 text-xs text-muted-foreground">
+                                              {rotulos[conta.tipo] ?? conta.tipo} ·{" "}
+                                              {formatarMoeda(conta.saldoAtual)}
+                                            </p>
+                                          </div>
+                                        </div>
+                                      </SelectItem>
+                                    ))}
+                                  </SelectGroup>
+                                )}
+
+                                {cartoes.length > 0 && (
+                                  <SelectGroup>
+                                    <SelectLabel className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">
+                                      Cartões de crédito
+                                    </SelectLabel>
+                                    {cartoes.map((conta) => (
+                                      <SelectItem
+                                        key={conta.id}
+                                        value={conta.id}
+                                        className="py-2"
+                                      >
+                                        <div className="flex items-center gap-2.5">
+                                          <LogoBanco
+                                            instituicao={conta.instituicao}
+                                            tamanho="sm"
+                                          />
+                                          <div className="min-w-0">
+                                            <p className="text-sm font-medium leading-none">
+                                              {conta.nome}
+                                            </p>
+                                            <p className="mt-0.5 text-xs text-muted-foreground">
+                                              Limite {formatarMoeda(conta.saldoAtual)}
+                                              {conta.diaFechamento
+                                                ? ` · Fecha dia ${conta.diaFechamento}`
+                                                : ""}
+                                            </p>
+                                          </div>
+                                        </div>
+                                      </SelectItem>
+                                    ))}
+                                  </SelectGroup>
+                                )}
+
+                                {contas.length === 0 && (
+                                  <div className="px-2 py-4 text-center text-xs text-muted-foreground">
+                                    Nenhuma conta cadastrada.
+                                  </div>
+                                )}
                               </SelectContent>
                             </Select>
+                          )
+                        }}
+                      />
+                      {errors.contaId ? (
+                        <p className="text-xs text-destructive">{errors.contaId.message}</p>
+                      ) : null}
+                    </div>
+
+                    {/* ── Valor ──────────────────────────────────────── */}
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-medium">Valor em {moeda}</Label>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        placeholder={`${obterSimboloMoeda(moeda)} 0,00`}
+                        {...register("valor")}
+                      />
+                      {errors.valor ? (
+                        <p className="text-xs text-destructive">{errors.valor.message}</p>
+                      ) : null}
+                    </div>
+
+                    {/* ── Meio de pagamento ──────────────────────────── */}
+                    {contaIdFormulario ? (
+                      <div className="space-y-1.5">
+                        <Label className="text-xs font-medium">Meio de pagamento</Label>
+                        <Controller
+                          control={control}
+                          name="meioPagamento"
+                          render={({ field }) => (
+                            <div className="flex flex-wrap gap-2">
+                              {meiosPagamentoDisponiveis.map((opcao) => (
+                                <button
+                                  key={opcao.valor}
+                                  type="button"
+                                  onClick={() => field.onChange(opcao.valor)}
+                                  className={cn(
+                                    "rounded-md border px-3 py-1.5 text-xs font-medium transition-colors",
+                                    field.value === opcao.valor
+                                      ? "border-primary bg-primary text-primary-foreground"
+                                      : "border-border/70 bg-muted/20 text-foreground hover:bg-muted/50"
+                                  )}
+                                >
+                                  {opcao.rotulo}
+                                </button>
+                              ))}
+                            </div>
                           )}
                         />
-                        {errors.contaId ? (
-                          <p className="text-xs text-destructive">{errors.contaId.message}</p>
-                        ) : null}
                       </div>
-                    </div>
+                    ) : null}
+
+                    {/* Banner de fatura para cartão de crédito */}
+                    {faturaCalculada ? (
+                      <div className="flex items-start gap-3 rounded-md border border-blue-500/30 bg-blue-500/5 p-3">
+                        <div className="mt-0.5 size-2 shrink-0 rounded-full bg-blue-500" />
+                        <div>
+                          <p className="text-xs font-medium text-blue-600 dark:text-blue-400">
+                            Fatura de {faturaCalculada.descricao}
+                          </p>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            Compra fecha antes do dia {contaSelecionadaFormulario?.diaFechamento} →{" "}
+                            entra nesta fatura. Após o fechamento → vai para a próxima.
+                          </p>
+                        </div>
+                      </div>
+                    ) : null}
 
                     <div className="space-y-4">
                       <div className="min-w-0 space-y-3 border border-border/70 bg-muted/10 p-4">

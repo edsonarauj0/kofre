@@ -49,6 +49,7 @@ export interface AnaliseFaturaApi {
   totalFatura: number
   totalComprasIdentificadas: number
   provedorCategorizacao: string
+  fonteExtracao: "gemini_vision" | "parser_regex"
   resumo: AnaliseFaturaResumoApi
   itens: AnaliseFaturaItemApi[]
   itensIgnorados: AnaliseFaturaItemIgnoradoApi[]
@@ -80,9 +81,6 @@ export async function analisarFaturaCartaoApi(contaId: string, arquivo: File) {
   formData.append("arquivo", arquivo)
 
   const { data } = await http.post<AnaliseFaturaApi>("/faturas-cartao/analisar", formData, {
-    headers: {
-      "Content-Type": "multipart/form-data",
-    },
     timeout: 60000,
   })
 

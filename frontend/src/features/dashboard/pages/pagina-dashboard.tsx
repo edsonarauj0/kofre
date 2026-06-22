@@ -249,7 +249,32 @@ export function PaginaDashboard() {
   const [horizonteFuturo, setHorizonteFuturo] = React.useState<HorizonteFuturo>("3")
   const [customizacaoAberta, setCustomizacaoAberta] = React.useState(false)
   const [configuracaoWidgets, setConfiguracaoWidgets] =
-    React.useState<ConfiguracaoWidget[]>(configuracaoWidgetPadrao)
+    React.useState<ConfiguracaoWidget[]>(() => {
+      try {
+        const salvo =
+          typeof window !== "undefined"
+            ? window.localStorage.getItem(CHAVE_LOCAL_STORAGE_DASHBOARD)
+            : null
+        if (!salvo) return configuracaoWidgetPadrao
+        const parsed = JSON.parse(salvo) as Array<
+          Partial<ConfiguracaoWidget> & { id?: string }
+        >
+        if (!Array.isArray(parsed)) return configuracaoWidgetPadrao
+        return configuracaoWidgetPadrao.map((padrao) => {
+          const salvoItem = parsed.find((item) => item.id === padrao.id)
+          return {
+            ...padrao,
+            visivel: salvoItem?.visivel ?? padrao.visivel,
+            tamanho:
+              salvoItem?.tamanho && ["P", "M", "G", "XL"].includes(salvoItem.tamanho)
+                ? (salvoItem.tamanho as TamanhoWidget)
+                : padrao.tamanho,
+          }
+        })
+      } catch {
+        return configuracaoWidgetPadrao
+      }
+    })
   const [widgetArrastandoId, setWidgetArrastandoId] = React.useState<WidgetId | null>(
     null
   )
@@ -716,43 +741,7 @@ export function PaginaDashboard() {
     ultimoPontoHistorico?.saldoHistorico,
   ])
 
-  React.useEffect(() => {
-    if (typeof window === "undefined") {
-      return
-    }
 
-    const salvo = window.localStorage.getItem(CHAVE_LOCAL_STORAGE_DASHBOARD)
-    if (!salvo) {
-      return
-    }
-
-    try {
-      const configuracaoSalva = JSON.parse(salvo) as Array<
-        Partial<ConfiguracaoWidget> & { id?: string; visivel?: boolean }
-      >
-
-      if (!Array.isArray(configuracaoSalva)) {
-        return
-      }
-
-      const normalizada = configuracaoWidgetPadrao.map((padrao) => {
-        const salvoDoWidget = configuracaoSalva.find((item) => item.id === padrao.id)
-        return {
-          ...padrao,
-          visivel: salvoDoWidget?.visivel ?? padrao.visivel,
-          tamanho:
-            salvoDoWidget?.tamanho &&
-            ["P", "M", "G", "XL"].includes(salvoDoWidget.tamanho)
-              ? (salvoDoWidget.tamanho as TamanhoWidget)
-              : padrao.tamanho,
-        }
-      })
-
-      setConfiguracaoWidgets(normalizada)
-    } catch {
-      // Mantem o layout padrao quando o cache local estiver invalido.
-    }
-  }, [])
 
   React.useEffect(() => {
     if (typeof window === "undefined") {

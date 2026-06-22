@@ -7,6 +7,8 @@ export type TipoConta =
   | "cartao_credito"
   | "cripto"
 
+export type MeioPagamento = "DEBITO" | "CREDITO" | "BOLETO" | "PIX"
+
 export type StatusMeta = "no-prazo" | "atencao" | "concluida"
 
 export type NivelSaude = "excelente" | "boa" | "atencao"
@@ -32,6 +34,8 @@ export interface Conta {
   instituicao: string
   saldoAtual: number
   variacaoMensal: number
+  diaFechamento?: number | null
+  diaVencimento?: number | null
 }
 
 export interface Cartao {
@@ -62,6 +66,7 @@ export interface Transacao {
   categoriaTipo?: "DESPESA" | "RECEITA" | "TRANSFERENCIA" | "INVESTIMENTO"
   categoriaGrupo?: string
   valorOriginal?: number | null
+  meioPagamento?: MeioPagamento | null
   compartilhada?: boolean
   grupoCompartilhamentoId?: string | null
   parcelada?: boolean

@@ -21,8 +21,9 @@ export async function garantirCsrfCookie() {
   if (!promessaCsrf) {
     promessaCsrf = http.get("/autenticacao/csrf").then(() => {
       csrfInicializado = true
-    }).finally(() => {
+    }).catch((erro) => {
       promessaCsrf = null
+      throw erro
     })
   }
 
@@ -56,7 +57,8 @@ http.interceptors.response.use(
       url.includes("/autenticacao/cadastro") ||
       url.includes("/autenticacao/refresh") ||
       url.includes("/autenticacao/logout") ||
-      url.includes("/autenticacao/csrf")
+      url.includes("/autenticacao/csrf") ||
+      url.includes("/autenticacao/sessao")
 
     if (
       error.response?.status === 401 &&

@@ -14,13 +14,17 @@ public final class ContaDtos {
             @NotBlank String nome,
             @NotNull TipoConta tipo,
             @NotBlank String instituicao,
-            @NotNull BigDecimal saldoAtual) {
+            @NotNull BigDecimal saldoAtual,
+            Integer diaFechamento,
+            Integer diaVencimento) {
     }
 
     public record ContaUpdateRequest(
             @NotBlank String nome,
             @NotBlank String instituicao,
-            @NotNull BigDecimal saldoAtual) {
+            @NotNull BigDecimal saldoAtual,
+            Integer diaFechamento,
+            Integer diaVencimento) {
     }
 
     public record ContaResponse(
@@ -28,6 +32,8 @@ public final class ContaDtos {
             String nome,
             TipoConta tipo,
             String instituicao,
-            BigDecimal saldoAtual) {
+            BigDecimal saldoAtual,
+            Integer diaFechamento,
+            Integer diaVencimento) {
     }
 }

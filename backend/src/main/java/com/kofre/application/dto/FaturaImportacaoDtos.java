@@ -25,6 +25,7 @@ public final class FaturaImportacaoDtos {
             BigDecimal totalFatura,
             BigDecimal totalComprasIdentificadas,
             String provedorCategorizacao,
+            String fonteExtracao,
             ResumoAnaliseResponse resumo,
             List<ItemPreviewResponse> itens,
             List<ItemIgnoradoResponse> itensIgnorados) {

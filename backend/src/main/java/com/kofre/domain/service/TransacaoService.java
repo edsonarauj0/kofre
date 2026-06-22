@@ -179,6 +179,7 @@ public class TransacaoService {
         }
         transacao.setDataLancamento(request.dataLancamento());
         transacao.setObservacao(request.observacao());
+        transacao.setMeioPagamento(request.meioPagamento());
         transacao.setConta(contaAtualizada);
         transacao.setCategoria(categoria);
 
@@ -394,6 +395,7 @@ public class TransacaoService {
         transacao.setValorOriginal(valorOriginal);
         transacao.setDataLancamento(dataParcela);
         transacao.setObservacao(request.observacao());
+        transacao.setMeioPagamento(request.meioPagamento());
         transacao.setCompartilhada(compartilhada);
         transacao.setGrupoCompartilhamentoId(grupoCompartilhamentoId);
         transacao.setParcelada(quantidadeParcelas > 1);

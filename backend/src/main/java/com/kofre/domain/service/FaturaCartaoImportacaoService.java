@@ -20,6 +20,9 @@ import com.kofre.domain.repository.CategoriaRepository;
 import com.kofre.domain.repository.ContaRepository;
 import com.kofre.domain.repository.UsuarioRepository;
 import com.kofre.infrastructure.ai.GeminiFaturaClassifierClient;
+import com.kofre.infrastructure.ai.GeminiVisionFaturaClient;
+import com.kofre.infrastructure.ai.GeminiVisionFaturaClient.FaturaVisionResult;
+import com.kofre.infrastructure.ai.GeminiVisionFaturaClient.ItemVision;
 import com.kofre.infrastructure.ai.GeminiFaturaClassifierClient.CategoriaDisponivel;
 import com.kofre.infrastructure.ai.GeminiFaturaClassifierClient.ItemCategoriaGemini;
 import com.kofre.infrastructure.ai.GeminiFaturaClassifierClient.ItemParaClassificar;
@@ -61,21 +64,40 @@ public class FaturaCartaoImportacaoService {
     private static final String DEFAULT_CATEGORY_GROUP = "Importadas por fatura";
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter SHORT_DATE_FORMAT = DateTimeFormatter.ofPattern("dd/MM/yy");
-    private static final Pattern DUE_DATE_PATTERN = Pattern.compile("Vencimento\\s*(\\d{2}/\\d{2}/\\d{4})");
+    private static final DateTimeFormatter HYPHEN_DATE_FORMAT = DateTimeFormatter.ofPattern("dd-MM-yyyy");
+    // Data de vencimento: aceita DD/MM/YYYY (Santander) e DD-MM-YYYY com : opcional (PicPay, Nubank)
+    private static final Pattern DUE_DATE_PATTERN = Pattern.compile(
+            "(?:Vencimento|Venc\\.):?\\s*(\\d{2}[/\\-]\\d{2}[/\\-]\\d{4})");
+    // Padrões Santander
     private static final Pattern INVOICE_TOTAL_PATTERN = Pattern.compile("Total desta Fatura\\s*R\\$\\s*([0-9\\.,]+)");
     private static final Pattern INVOICE_BALANCE_PATTERN = Pattern.compile("Saldo Desta Fatura\\s*([0-9\\.,]+)");
     private static final Pattern PAYMENT_OPTION_TOTAL_PATTERN = Pattern.compile("1\\s+Pagamento Total\\s+R\\$\\s*([0-9\\.,]+)");
     private static final Pattern TOTAL_PATTERN = Pattern.compile("Total a Pagar\\s*R\\$\\s*([0-9\\.,]+)");
+    // Padrões PicPay
+    private static final Pattern TOTAL_PICPAY_SUA_FATURA = Pattern.compile("(?i)total\\s+da\\s+sua\\s+fatura[\\s\\S]{0,20}?R\\$\\s*([0-9\\.,]+)");
+    private static final Pattern TOTAL_PAGAMENTO_TOTAL = Pattern.compile("(?i)pagamento\\s+total[\\s\\S]{0,20}?R\\$\\s*([0-9\\.,]+)");
+    private static final Pattern DESPESAS_MES = Pattern.compile("(?i)despesas\\s+do\\s+m[eê]s\\s+([0-9\\.,]+)");
+    // Padrões genéricos — outros bancos
+    private static final Pattern TOTAL_FATURA_GENERICO = Pattern.compile("(?i)(?:total\\s+(?:da\\s+)?fatura|valor\\s+total|total\\s+(?:a\\s+)?pagar|total\\s+do\\s+mes)\\s*(?:R\\$)?\\s*([0-9\\.,]+)");
+    private static final Pattern TOTAL_NUBANK = Pattern.compile("(?i)total\\s+em\\s+[a-z]+\\s+de\\s+\\d{4}\\s*R\\$\\s*([0-9\\.,]+)");
+    private static final Pattern TOTAL_ITAU = Pattern.compile("(?i)total\\s+(?:geral\\s+)?(?:das\\s+)?(?:compras|despesas)\\s*(?:R\\$)?\\s*([0-9\\.,]+)");
+    private static final Pattern TOTAL_BRADESCO = Pattern.compile("(?i)total\\s+da\\s+fatura\\s+(?:atual|do\\s+m.s)\\s*(?:R\\$)?\\s*([0-9\\.,]+)");
+    private static final Pattern TOTAL_BB = Pattern.compile("(?i)total\\s+(?:da\\s+)?nota\\s*(?:R\\$)?\\s*([0-9\\.,]+)");
+    private static final Pattern TOTAL_VALOR_RS = Pattern.compile("(?i)(?:valor|total)\\s*R\\$\\s*([0-9]{1,3}(?:\\.\\d{3})*,\\d{2})");
     private static final Pattern PERIOD_PATTERN = Pattern.compile("Esta Fatura\\s*(\\d{2}/\\d{2}/\\d{2})\\s*a\\s*(\\d{2}/\\d{2}/\\d{2})");
     private static final Pattern CARD_FINAL_PATTERN = Pattern.compile("XXXX\\s+XXXX\\s+(\\d{4})");
     private static final Pattern TRANSACTION_LINE_PATTERN = Pattern.compile(
             "^(?:\\d+\\s+)?(?<data>\\d{2}/\\d{2})\\s+(?<descricao>.+?)(?:\\s+(?<parcela>\\d{2}/\\d{2}))?\\s+(?<valor>-?\\d{1,3}(?:\\.\\d{3})*,\\d{2})$");
+
+    private static final String FONTE_GEMINI_VISION = "gemini_vision";
+    private static final String FONTE_PARSER_REGEX = "parser_regex";
 
     private final ContaRepository contaRepository;
     private final UsuarioRepository usuarioRepository;
     private final CategoriaRepository categoriaRepository;
     private final TransacaoService transacaoService;
     private final GeminiFaturaClassifierClient geminiFaturaClassifierClient;
+    private final GeminiVisionFaturaClient geminiVisionFaturaClient;
     private final PerfilFinanceiroService perfilFinanceiroService;
 
     @Transactional(readOnly = true)
@@ -91,8 +113,22 @@ public class FaturaCartaoImportacaoService {
 
         PerfilFinanceiro perfilFinanceiro = perfilFinanceiroService.resolver(usuarioId, perfilId);
         Conta conta = buscarConta(usuarioId, perfilFinanceiro.getId(), contaId);
-        String texto = extrairTextoPdf(arquivo);
-        FaturaParseResult parseResult = parsearFatura(texto, nomeArquivo);
+
+        // Tenta Gemini Vision primeiro; fallback para parser de regex se não configurado ou em erro
+        byte[] pdfBytes = obterBytesArquivo(arquivo);
+        Optional<FaturaVisionResult> visionResult = geminiVisionFaturaClient.analisar(pdfBytes);
+
+        FaturaParseResult parseResult;
+        String fonteExtracao;
+        if (visionResult.isPresent()) {
+            parseResult = parsearFaturaVision(visionResult.get(), nomeArquivo);
+            fonteExtracao = FONTE_GEMINI_VISION;
+        } else {
+            String texto = extrairTextoPdfDeBytes(pdfBytes, nomeArquivo);
+            parseResult = parsearFatura(texto, nomeArquivo);
+            fonteExtracao = FONTE_PARSER_REGEX;
+        }
+
         List<Categoria> categorias = categoriaRepository.findByUsuarioIdAndPerfilFinanceiroIdAndExcluidoFalseOrderByNomeAsc(
                 usuarioId,
                 perfilFinanceiro.getId());
@@ -138,6 +174,7 @@ public class FaturaCartaoImportacaoService {
                 parseResult.totalFatura(),
                 valorSelecionado,
                 classificacao.provedor(),
+                fonteExtracao,
                 new ResumoAnaliseResponse(
                         itensPreview.size(),
                         (int) itensPreview.stream().filter(item -> Boolean.TRUE.equals(item.selecionado())).count(),
@@ -195,6 +232,7 @@ public class FaturaCartaoImportacaoService {
                     item.valor().setScale(2, RoundingMode.HALF_UP),
                     item.dataLancamento(),
                     montarObservacao(item, request.referencia(), request.cartaoFinal()),
+                    "CREDITO",
                     conta.getId().toString(),
                     categoria.getId().toString(),
                     null,
@@ -223,21 +261,170 @@ public class FaturaCartaoImportacaoService {
                 .orElseThrow(() -> new RegraDeNegocioException("Conta ou cartão não encontrado"));
     }
 
-    private String extrairTextoPdf(MultipartFile arquivo) {
-        try (PDDocument document = PDDocument.load(arquivo.getBytes())) {
-            return new PDFTextStripper().getText(document);
+    /** Exposto para diagnóstico via endpoint de debug. */
+    public String extrairTextoPdfPublico(MultipartFile arquivo) {
+        return extrairTextoPdfDeBytes(obterBytesArquivo(arquivo), arquivo.getOriginalFilename());
+    }
+
+    private byte[] obterBytesArquivo(MultipartFile arquivo) {
+        try {
+            return arquivo.getBytes();
         } catch (IOException ex) {
             throw new RegraDeNegocioException("Não foi possível ler o PDF da fatura");
         }
     }
 
+    private String extrairTextoPdfDeBytes(byte[] bytes, String nomeArquivo) {
+        try (PDDocument document = PDDocument.load(bytes)) {
+            return new PDFTextStripper().getText(document);
+        } catch (IOException ex) {
+            throw new RegraDeNegocioException("Não foi possível ler o PDF da fatura: " + nomeArquivo);
+        }
+    }
+
+    private String extrairTextoPdf(MultipartFile arquivo) {
+        return extrairTextoPdfDeBytes(obterBytesArquivo(arquivo), arquivo.getOriginalFilename());
+    }
+
+    /**
+     * Converte o resultado do Gemini Vision em FaturaParseResult,
+     * reutilizando os enums e a lógica de data existentes.
+     */
+    private FaturaParseResult parsearFaturaVision(FaturaVisionResult vision, String nomeArquivo) {
+        LocalDate vencimento = null;
+        if (vision.vencimento() != null && !vision.vencimento().isBlank()) {
+            try {
+                vencimento = LocalDate.parse(vision.vencimento(), DATE_FORMAT);
+            } catch (DateTimeParseException e) {
+                try {
+                    vencimento = LocalDate.parse(vision.vencimento(), HYPHEN_DATE_FORMAT);
+                } catch (DateTimeParseException ignored) {
+                    // será tratado abaixo
+                }
+            }
+        }
+        if (vencimento == null) {
+            throw new RegraDeNegocioException("Não foi possível identificar o vencimento da fatura via IA");
+        }
+
+        BigDecimal totalFatura = vision.totalFatura() != null
+                ? BigDecimal.valueOf(vision.totalFatura()).setScale(2, RoundingMode.HALF_UP)
+                : null;
+
+        YearMonth referencia = YearMonth.from(vencimento);
+        List<FaturaLineItem> itens = new ArrayList<>();
+        List<FaturaIgnoredItem> ignorados = new ArrayList<>();
+
+        for (ItemVision itemVision : vision.itens()) {
+            if (itemVision.descricao() == null || itemVision.valor() == null) {
+                continue;
+            }
+
+            InvoiceSection secao = parsearSecao(itemVision.secao());
+            BigDecimal valor = BigDecimal.valueOf(itemVision.valor()).abs().setScale(2, RoundingMode.HALF_UP);
+
+            if (secao == InvoiceSection.CREDITOS || itemVision.valor() < 0) {
+                ignorados.add(new FaturaIgnoredItem(
+                        itemVision.descricao().trim(),
+                        valor,
+                        InvoiceSection.CREDITOS,
+                        "Pagamento ou crédito identificado e mantido fora da importação automática"));
+                continue;
+            }
+
+            LocalDate dataCompra = inferirDataVision(itemVision.data(), vencimento);
+            LocalDate dataLancamento = secao == InvoiceSection.PARCELAMENTOS
+                    ? vencimento
+                    : dataCompra;
+
+            FaturaLineItem item = new FaturaLineItem();
+            item.setId(UUID.randomUUID().toString());
+            item.setDescricao(itemVision.descricao().trim().replaceAll("\\s{2,}", " "));
+            item.setValor(valor);
+            item.setDataCompraOriginal(dataCompra);
+            item.setDataLancamento(dataLancamento);
+            item.setSecaoOrigem(secao == InvoiceSection.NENHUMA ? InvoiceSection.DESPESAS : secao);
+            item.setParcelaAtual(itemVision.parcelaAtual());
+            item.setTotalParcelas(itemVision.totalParcelas());
+            item.setTipoParcelamento(
+                    secao == InvoiceSection.PARCELAMENTOS
+                            ? InstallmentKind.PARCELADA_EXTERNA
+                            : itemVision.parcelaAtual() != null && itemVision.totalParcelas() != null
+                                    ? InstallmentKind.PARCELADA_EXTERNA
+                                    : InstallmentKind.AVISTA);
+            if (secao == InvoiceSection.PARCELAMENTOS && dataCompra != null) {
+                item.setObservacao("Compra original em " + dataCompra.format(DATE_FORMAT));
+            }
+
+            itens.add(item);
+        }
+
+        if (itens.isEmpty()) {
+            throw new RegraDeNegocioException("Não encontrei compras válidas no detalhamento da fatura " + nomeArquivo);
+        }
+
+        BigDecimal totalFinal = totalFatura != null
+                ? totalFatura
+                : itens.stream().map(FaturaLineItem::getValor).reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        return new FaturaParseResult(
+                referencia.toString(),
+                null,
+                vencimento,
+                null,
+                null,
+                totalFinal,
+                itens,
+                ignorados);
+    }
+
+    private InvoiceSection parsearSecao(String secao) {
+        if (secao == null) return InvoiceSection.DESPESAS;
+        return switch (secao.toUpperCase(Locale.ROOT)) {
+            case "PARCELAMENTOS" -> InvoiceSection.PARCELAMENTOS;
+            case "CREDITOS" -> InvoiceSection.CREDITOS;
+            default -> InvoiceSection.DESPESAS;
+        };
+    }
+
+    private LocalDate inferirDataVision(String diaMes, LocalDate vencimento) {
+        if (diaMes == null || diaMes.isBlank()) return vencimento;
+        try {
+            String[] partes = diaMes.trim().split("[/\\-]");
+            if (partes.length < 2) return vencimento;
+            int dia = Integer.parseInt(partes[0]);
+            int mes = Integer.parseInt(partes[1]);
+            // Usa o ano do vencimento; se o mês da compra for posterior ao vencimento, subtrai 1 ano
+            LocalDate candidata = LocalDate.of(vencimento.getYear(), mes, dia);
+            if (candidata.isAfter(vencimento)) {
+                candidata = candidata.minusYears(1);
+            }
+            return candidata;
+        } catch (Exception ex) {
+            return vencimento;
+        }
+    }
+
     private FaturaParseResult parsearFatura(String texto, String nomeArquivo) {
         LocalDate vencimento = extrairDataObrigatoria(texto, DUE_DATE_PATTERN, "vencimento da fatura");
-        BigDecimal totalFatura = extrairValorOpcional(texto, INVOICE_TOTAL_PATTERN)
+        // Tenta extrair o total com padrões específicos (Santander, PicPay) e genéricos (outros bancos)
+        Optional<BigDecimal> totalOpcional = extrairValorOpcional(texto, INVOICE_TOTAL_PATTERN)
                 .or(() -> extrairValorOpcional(texto, INVOICE_BALANCE_PATTERN))
                 .or(() -> extrairValorOpcional(texto, PAYMENT_OPTION_TOTAL_PATTERN))
                 .or(() -> extrairValorOpcional(texto, TOTAL_PATTERN))
-                .orElseThrow(() -> new RegraDeNegocioException("Não foi possível identificar o total da fatura"));
+                // PicPay
+                .or(() -> extrairValorOpcional(texto, TOTAL_PICPAY_SUA_FATURA))
+                .or(() -> extrairValorOpcional(texto, TOTAL_PAGAMENTO_TOTAL))
+                .or(() -> extrairValorOpcional(texto, DESPESAS_MES))
+                // Genéricos
+                .or(() -> extrairValorOpcional(texto, TOTAL_FATURA_GENERICO))
+                .or(() -> extrairValorOpcional(texto, TOTAL_NUBANK))
+                .or(() -> extrairValorOpcional(texto, TOTAL_ITAU))
+                .or(() -> extrairValorOpcional(texto, TOTAL_BRADESCO))
+                .or(() -> extrairValorOpcional(texto, TOTAL_BB))
+                .or(() -> extrairValorOpcional(texto, TOTAL_VALOR_RS));
+        // totalFatura será calculado como fallback após extração dos itens caso não encontrado
+        BigDecimal totalFatura = totalOpcional.orElse(null);
         Matcher periodMatcher = PERIOD_PATTERN.matcher(texto);
         LocalDate periodoInicio = null;
         LocalDate periodoFim = null;
@@ -346,13 +533,18 @@ public class FaturaCartaoImportacaoService {
             throw new RegraDeNegocioException("Não encontrei compras válidas no detalhamento da fatura " + nomeArquivo);
         }
 
+        // Se o total não foi identificado nos padrões conhecidos, usa a soma dos itens extraídos como fallback
+        BigDecimal totalFaturaFinal = totalFatura != null
+                ? totalFatura
+                : itens.stream().map(FaturaLineItem::getValor).reduce(BigDecimal.ZERO, BigDecimal::add);
+
         return new FaturaParseResult(
                 referencia.toString(),
                 cartaoFinal,
                 vencimento,
                 periodoInicio,
                 periodoFim,
-                totalFatura,
+                totalFaturaFinal,
                 itens,
                 ignorados);
     }
@@ -426,7 +618,14 @@ public class FaturaCartaoImportacaoService {
 
     private LocalDate extrairDataObrigatoria(String texto, Pattern pattern, String campo) {
         return extrairTexto(texto, pattern)
-                .map(data -> LocalDate.parse(data, DATE_FORMAT))
+                .map(data -> {
+                    // Suporta DD/MM/YYYY (Santander) e DD-MM-YYYY (PicPay, Nubank)
+                    try {
+                        return LocalDate.parse(data, DATE_FORMAT);
+                    } catch (DateTimeParseException e) {
+                        return LocalDate.parse(data, HYPHEN_DATE_FORMAT);
+                    }
+                })
                 .orElseThrow(() -> new RegraDeNegocioException("Não foi possível identificar " + campo));
     }
 
@@ -699,6 +898,7 @@ public class FaturaCartaoImportacaoService {
             List<FaturaLineItem> itens,
             List<FaturaIgnoredItem> itensIgnorados) {
     }
+
 
     private record FaturaIgnoredItem(
             String descricao,

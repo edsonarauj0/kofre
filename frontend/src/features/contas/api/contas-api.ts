@@ -7,6 +7,8 @@ interface ContaResponseApi {
   tipo: Uppercase<TipoConta>
   instituicao: string
   saldoAtual: number
+  diaFechamento?: number | null
+  diaVencimento?: number | null
 }
 
 interface CriarContaRequest {
@@ -14,6 +16,8 @@ interface CriarContaRequest {
   tipo: Uppercase<TipoConta>
   instituicao: string
   saldoAtual: number
+  diaFechamento?: number | null
+  diaVencimento?: number | null
 }
 
 function normalizarTipoConta(tipo: ContaResponseApi["tipo"]): TipoConta {
@@ -28,6 +32,8 @@ function mapearConta(conta: ContaResponseApi): Conta {
     instituicao: conta.instituicao,
     saldoAtual: conta.saldoAtual,
     variacaoMensal: 0,
+    diaFechamento: conta.diaFechamento ?? null,
+    diaVencimento: conta.diaVencimento ?? null,
   }
 }
 
@@ -45,7 +51,7 @@ export async function excluirContaApi(contaId: string) {
   await http.delete(`/contas/${contaId}`)
 }
 
-export async function atualizarContaApi(contaId: string, payload: { nome: string; instituicao: string; saldoAtual: number }) {
+export async function atualizarContaApi(contaId: string, payload: { nome: string; instituicao: string; saldoAtual: number; diaFechamento?: number | null; diaVencimento?: number | null }) {
   const { data } = await http.patch<ContaResponseApi>(`/contas/${contaId}`, payload)
   return mapearConta(data)
 }

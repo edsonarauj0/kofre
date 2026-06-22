@@ -44,6 +44,10 @@ public class Transacao extends EntidadeAuditavel {
 
     private String observacao;
 
+    /** Meio de pagamento utilizado: DEBITO, CREDITO, BOLETO ou PIX */
+    @Column(name = "meio_pagamento", length = 20)
+    private String meioPagamento;
+
     @Column(nullable = false)
     private Boolean compartilhada = false;
 

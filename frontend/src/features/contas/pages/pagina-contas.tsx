@@ -69,6 +69,14 @@ const schemaCartao = z.object({
     .string()
     .min(1, "Informe o limite")
     .refine((v) => Number(v) >= 0, "Limite nao pode ser negativo"),
+  diaFechamento: z
+    .string()
+    .optional()
+    .refine((v) => !v || (Number(v) >= 1 && Number(v) <= 31), "Dia deve ser entre 1 e 31"),
+  diaVencimento: z
+    .string()
+    .optional()
+    .refine((v) => !v || (Number(v) >= 1 && Number(v) <= 31), "Dia deve ser entre 1 e 31"),
 })
 
 type FormularioConta = z.infer<typeof schemaConta>
@@ -174,6 +182,18 @@ function CartaoCard({
           </p>
         )}
       </div>
+
+      {/* Fechamento e Vencimento */}
+      {(conta.diaFechamento ?? conta.diaVencimento) ? (
+        <div className="flex items-center gap-3 text-xs text-muted-foreground">
+          {conta.diaFechamento ? (
+            <span>Fecha dia <span className="font-semibold text-foreground">{conta.diaFechamento}</span></span>
+          ) : null}
+          {conta.diaVencimento ? (
+            <span>Vence dia <span className="font-semibold text-foreground">{conta.diaVencimento}</span></span>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -311,7 +331,7 @@ export function PaginaContas() {
   } = useForm<FormularioCartao>({
     resolver: zodResolver(schemaCartao),
     defaultValues: {
-      instituicao: bancosDisponiveis[0]?.nome ?? "Nubank",
+      instituicao: "",
       saldoAtual: "0",
     },
   })
@@ -321,7 +341,7 @@ export function PaginaContas() {
     setCartaoEmEdicao(null)
     resetCartao({
       nome: "",
-      instituicao: bancosDisponiveis[0]?.nome ?? "Nubank",
+      instituicao: contasComuns[0]?.instituicao ?? "",
       saldoAtual: "0",
     })
     setMensagemSuccessoCartao("")
@@ -334,6 +354,8 @@ export function PaginaContas() {
     setValueCartao("nome", conta.nome)
     setValueCartao("instituicao", conta.instituicao)
     setValueCartao("saldoAtual", String(conta.saldoAtual))
+    setValueCartao("diaFechamento", conta.diaFechamento ? String(conta.diaFechamento) : "")
+    setValueCartao("diaVencimento", conta.diaVencimento ? String(conta.diaVencimento) : "")
     setMensagemSuccessoCartao("")
     setMensagemErroCartao("")
     setAbertoCartaoSheet(true)
@@ -375,6 +397,8 @@ export function PaginaContas() {
       nome: valores.nome,
       instituicao: valores.instituicao,
       saldoAtual: Number(valores.saldoAtual),
+      diaFechamento: valores.diaFechamento ? Number(valores.diaFechamento) : null,
+      diaVencimento: valores.diaVencimento ? Number(valores.diaVencimento) : null,
     }
     if (cartaoEmEdicao) {
       await editarCartaoMutation.mutateAsync({ id: cartaoEmEdicao.id, payload })
@@ -647,17 +671,26 @@ export function PaginaContas() {
                 render={({ field }) => (
                   <Select value={field.value} onValueChange={field.onChange}>
                     <SelectTrigger>
-                      <SelectValue placeholder="Selecione" />
+                      <SelectValue placeholder="Selecione uma conta cadastrada" />
                     </SelectTrigger>
                     <SelectContent>
-                      {bancosDisponiveis.map((banco) => (
-                        <SelectItem key={banco.id} value={banco.nome}>
-                          <div className="flex items-center gap-2">
-                            <LogoBanco instituicao={banco.nome} tamanho="sm" />
-                            <span>{banco.nome}</span>
-                          </div>
-                        </SelectItem>
-                      ))}
+                      {contasComuns.length === 0 ? (
+                        <div className="px-2 py-3 text-xs text-muted-foreground text-center">
+                          Nenhuma conta cadastrada ainda.
+                        </div>
+                      ) : (
+                        contasComuns.map((conta) => (
+                          <SelectItem key={conta.id} value={conta.instituicao}>
+                            <div className="flex items-center gap-2">
+                              <LogoBanco instituicao={conta.instituicao} tamanho="sm" />
+                              <div className="flex flex-col">
+                                <span>{conta.nome}</span>
+                                <span className="text-xs text-muted-foreground">{conta.instituicao}</span>
+                              </div>
+                            </div>
+                          </SelectItem>
+                        ))
+                      )}
                     </SelectContent>
                   </Select>
                 )}
@@ -687,6 +720,46 @@ export function PaginaContas() {
                 O limite e usado para calcular o percentual da fatura utilizado.
                 Deixe 0 para nao exibir barra de progresso.
               </p>
+            </div>
+
+            <Separator />
+
+            {/* Configurações de fatura */}
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Configurações da fatura</Label>
+              <p className="text-xs text-muted-foreground">
+                Defina os dias de fechamento e vencimento para calcular automaticamente em qual fatura uma compra vai entrar.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium">Dia de fechamento</Label>
+                <Input
+                  type="number"
+                  min="1"
+                  max="31"
+                  placeholder="Ex: 25"
+                  {...registerCartao("diaFechamento")}
+                />
+                {errorsCartao.diaFechamento ? (
+                  <p className="text-xs text-destructive">{errorsCartao.diaFechamento.message}</p>
+                ) : null}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium">Dia de vencimento</Label>
+                <Input
+                  type="number"
+                  min="1"
+                  max="31"
+                  placeholder="Ex: 5"
+                  {...registerCartao("diaVencimento")}
+                />
+                {errorsCartao.diaVencimento ? (
+                  <p className="text-xs text-destructive">{errorsCartao.diaVencimento.message}</p>
+                ) : null}
+              </div>
             </div>
 
             {mensagemSuccessoCartao ? (

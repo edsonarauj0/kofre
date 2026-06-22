@@ -38,4 +38,12 @@ public class Conta extends EntidadeAuditavel {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "perfil_financeiro_id")
     private PerfilFinanceiro perfilFinanceiro;
+
+    /** Dia do mês em que a fatura do cartão fecha (1-31). Nulo para contas que não são cartão. */
+    @Column(name = "dia_fechamento")
+    private Integer diaFechamento;
+
+    /** Dia do mês em que a fatura do cartão vence (1-31). Nulo para contas que não são cartão. */
+    @Column(name = "dia_vencimento")
+    private Integer diaVencimento;
 }

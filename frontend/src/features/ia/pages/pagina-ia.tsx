@@ -8,7 +8,9 @@ import {
   IconFileAnalytics,
   IconLoader2,
   IconReceipt2,
+  IconRobot,
   IconSparkles,
+  IconTool,
 } from "@tabler/icons-react"
 
 import { useAuth } from "@/app/auth"
@@ -303,11 +305,16 @@ export function PaginaIa() {
                       onClick={() => void analisarMutation.mutateAsync()}
                     >
                       {analisarMutation.isPending ? (
-                        <IconLoader2 className="animate-spin" />
+                        <>
+                          <IconLoader2 className="animate-spin" />
+                          Enviando PDF para o Gemini...
+                        </>
                       ) : (
-                        <IconFileAnalytics />
+                        <>
+                          <IconFileAnalytics />
+                          Analisar fatura
+                        </>
                       )}
-                      Analisar fatura
                     </Button>
                   </DialogFooter>
                 </DialogContent>
@@ -664,8 +671,21 @@ export function PaginaIa() {
 
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="secondary">
+                    {analise.fonteExtracao === "gemini_vision" ? (
+                      <>
+                        <IconRobot className="mr-1 size-3.5" />
+                        Gemini Vision
+                      </>
+                    ) : (
+                      <>
+                        <IconTool className="mr-1 size-3.5" />
+                        Parser regex
+                      </>
+                    )}
+                  </Badge>
+                  <Badge variant="secondary">
                     <IconSparkles className="mr-1 size-3.5" />
-                    {analise.provedorCategorizacao === "gemini" ? "Gemini ativo" : "Fallback heuristico"}
+                    {analise.provedorCategorizacao === "gemini" ? "Gemini categorizou" : "Fallback heurístico"}
                   </Badge>
                   <Badge variant="outline">
                     Parceladas banco: {analise.itens.filter((item) => item.tipoParcelamento === "PARCELADA_BANCO").length}

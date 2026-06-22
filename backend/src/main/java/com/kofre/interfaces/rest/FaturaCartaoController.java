@@ -8,7 +8,9 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import java.util.Map;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -43,5 +45,16 @@ public class FaturaCartaoController extends BaseController {
             @RequestHeader(value = "X-Kofre-Perfil-Id", required = false) String perfilId,
             @RequestBody @Valid ProcessarFaturaRequest request) {
         return faturaCartaoImportacaoService.processar(obterUsuarioId(authentication), perfilId, request);
+    }
+
+    @PostMapping(path = "/debug-texto", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "[DEBUG] Extrai e retorna o texto bruto do PDF para diagnóstico de padrões")
+    public ResponseEntity<Map<String, String>> debugTexto(
+            @RequestPart("arquivo") MultipartFile arquivo) {
+        String texto = faturaCartaoImportacaoService.extrairTextoPdfPublico(arquivo);
+        return ResponseEntity.ok(Map.of(
+                "tamanho", String.valueOf(texto.length()),
+                "primeiros2000chars", texto.substring(0, Math.min(2000, texto.length())),
+                "texto", texto));
     }
 }

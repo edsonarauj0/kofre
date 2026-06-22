@@ -47,9 +47,14 @@ public class ConfiguracaoSeguranca {
                 .cors(Customizer.withDefaults())
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(csrfTokenRepository)
-                        .ignoringRequestMatchers(request ->
-                                ehRequisicaoLocalhost(request.getHeader("Origin"))
-                                        && request.getServletPath().startsWith("/api/v1/")))
+                        .ignoringRequestMatchers(request -> {
+                            String origin = request.getHeader("Origin");
+                            String referer = request.getHeader("Referer");
+                            String path = request.getServletPath();
+                            boolean ehLocalhost = ehRequisicaoLocalhost(origin)
+                                    || (origin == null && ehRequisicaoLocalhost(referer));
+                            return ehLocalhost && path.startsWith("/api/v1/");
+                        }))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .headers(headers -> headers
                         .contentTypeOptions(Customizer.withDefaults())
@@ -99,13 +104,13 @@ public class ConfiguracaoSeguranca {
         return source;
     }
 
-    private boolean ehRequisicaoLocalhost(String origin) {
-        if (origin == null || origin.isBlank()) {
+    private boolean ehRequisicaoLocalhost(String originOuReferer) {
+        if (originOuReferer == null || originOuReferer.isBlank()) {
             return false;
         }
 
-        return origin.startsWith("http://localhost:")
-                || origin.startsWith("http://127.0.0.1:");
+        return originOuReferer.startsWith("http://localhost:")
+                || originOuReferer.startsWith("http://127.0.0.1:");
     }
 
     @Bean

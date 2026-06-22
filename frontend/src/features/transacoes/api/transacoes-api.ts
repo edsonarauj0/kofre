@@ -20,6 +20,7 @@ interface TransacaoResponseApi {
   valorOriginal?: number | null
   dataLancamento: string
   observacao?: string | null
+  meioPagamento?: string | null
   contaId: string
   categoriaId: string
   compartilhada?: boolean
@@ -53,6 +54,7 @@ interface CriarTransacaoRequest {
   valor: number
   dataLancamento: string
   observacao?: string
+  meioPagamento?: string | null
   contaId: string
   categoriaId: string
   quantidadeParcelas?: number | null
@@ -90,6 +92,7 @@ function mapearTransacao(
     categoriaTipo: categoria?.tipo,
     categoriaGrupo: categoria?.grupo,
     valorOriginal: transacao.valorOriginal ?? null,
+    meioPagamento: (transacao.meioPagamento ?? null) as Transacao["meioPagamento"],
     compartilhada: transacao.compartilhada ?? false,
     grupoCompartilhamentoId: transacao.grupoCompartilhamentoId ?? null,
     parcelada: transacao.parcelada ?? false,

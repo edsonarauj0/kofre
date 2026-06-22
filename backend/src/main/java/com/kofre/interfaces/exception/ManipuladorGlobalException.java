@@ -11,6 +11,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import com.kofre.interfaces.exception.SessaoInvalidaException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -53,6 +54,11 @@ public class ManipuladorGlobalException {
     @ExceptionHandler(AccessDeniedException.class)
     public ProblemDetail handleAccessDenied(AccessDeniedException ex) {
         return criarProblemDetail(HttpStatus.FORBIDDEN, "Acesso negado", ex.getMessage());
+    }
+
+    @ExceptionHandler(SessaoInvalidaException.class)
+    public ProblemDetail handleSessaoInvalida(SessaoInvalidaException ex) {
+        return criarProblemDetail(HttpStatus.UNAUTHORIZED, "Não autenticado", ex.getMessage());
     }
 
     @ExceptionHandler({
