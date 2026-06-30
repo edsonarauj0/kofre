@@ -6,6 +6,7 @@ import {
   IconBrain,
   IconBuildingBank,
   IconChartDonut3,
+  IconCreditCard,
   IconFlag3,
   IconLayoutDashboard,
   IconReceipt2,
@@ -53,10 +54,16 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         isActive: pathname === "/transacoes",
       },
       {
-        title: "Contas e cartões",
+        title: "Contas",
         url: "/contas",
         icon: <IconBuildingBank />,
-        isActive: pathname === "/contas",
+        isActive: pathname.startsWith("/contas"),
+      },
+      {
+        title: "Cartões",
+        url: "/cartoes",
+        icon: <IconCreditCard />,
+        isActive: pathname.startsWith("/cartoes"),
       },
       {
         title: "Orçamentos",

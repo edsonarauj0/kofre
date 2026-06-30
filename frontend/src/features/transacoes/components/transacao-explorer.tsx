@@ -389,7 +389,6 @@ export function TransacaoExplorerProvider({
   const valorEditado = watch("valor")
   const divisoesFormulario = watch("divisoes")
   const contaIdEditado = watch("contaId")
-  const meioPagamentoEditado = watch("meioPagamento")
 
   const contaEditadaObj = React.useMemo(
     () => contas.find((c) => c.id === contaIdEditado),
@@ -679,7 +678,7 @@ export function TransacaoExplorerProvider({
                   <span className="sr-only">Fechar transacao</span>
                 </Button>
                 <div className="space-y-1 px-3 text-center">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                  <p className="text-[11px] font-semibold  tracking-[0.18em] text-muted-foreground">
                     {editorAberto ? "Editando transação" : "Transação"}
                   </p>
                   <p className="text-sm text-muted-foreground capitalize">

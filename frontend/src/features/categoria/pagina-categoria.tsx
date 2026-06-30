@@ -781,7 +781,7 @@ export function PaginaCategoria() {
               <span className="sr-only">Fechar categoria</span>
             </Button>
             <div className="space-y-1 px-3 text-center">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              <p className="text-[11px] font-semibold  tracking-[0.18em] text-muted-foreground">
                 Categoria
               </p>
               <p className="text-sm text-muted-foreground">
@@ -883,7 +883,7 @@ export function PaginaCategoria() {
           <div className="flex-1 space-y-6 px-6 py-6">
             <div className="rounded-md border border-border/70 bg-muted/15 p-4">
               <div className="space-y-2 rounded-md bg-background p-4">
-                <Label className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
+                <Label className="text-[11px] font-medium  tracking-[0.16em] text-muted-foreground">
                   Nome do grupo
                 </Label>
                 <Input
@@ -1031,7 +1031,7 @@ export function PaginaCategoria() {
           >
             <CardContent className="flex items-start justify-between p-5">
               <div>
-                <p className="mb-2 text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                <p className="mb-2 text-xs font-medium  tracking-[0.14em] text-muted-foreground">
                   {metrica.rotulo}
                 </p>
                 <p className="text-4xl font-semibold tracking-tight">{metrica.valor}</p>

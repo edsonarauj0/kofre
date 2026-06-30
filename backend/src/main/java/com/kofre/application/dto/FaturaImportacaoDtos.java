@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 public final class FaturaImportacaoDtos {
@@ -68,10 +69,38 @@ public final class FaturaImportacaoDtos {
             String motivo) {
     }
 
+    public record HistoricoImportacaoResponse(
+            String id,
+            String contaId,
+            String contaNome,
+            String referencia,
+            String cartaoFinal,
+            String nomeArquivo,
+            LocalDate vencimento,
+            BigDecimal totalFatura,
+            BigDecimal valorImportadoPdf,
+            int totalItensImportados,
+            int totalLancamentosGerados,
+            OffsetDateTime importadoEm,
+            List<HistoricoImportacaoItemResponse> transacoes) {
+    }
+
+    public record HistoricoImportacaoItemResponse(
+            String id,
+            String descricao,
+            BigDecimal valor,
+            LocalDate dataReferencia,
+            Integer parcelaAtual,
+            Integer totalParcelas) {
+    }
+
     public record ProcessarFaturaRequest(
             @NotBlank String contaId,
             @NotBlank String referencia,
+            String nomeArquivo,
             String cartaoFinal,
+            LocalDate vencimento,
+            BigDecimal totalFatura,
             @NotEmpty List<@Valid ItemProcessarRequest> itens) {
     }
 

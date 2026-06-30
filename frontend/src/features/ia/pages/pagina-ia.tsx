@@ -6,6 +6,7 @@ import {
   IconCheck,
   IconCreditCard,
   IconFileAnalytics,
+  IconHistory,
   IconLoader2,
   IconReceipt2,
   IconRobot,
@@ -33,6 +34,7 @@ import { listarContasApi } from "@/features/contas/api/contas-api"
 import {
   type AnaliseFaturaApi,
   analisarFaturaCartaoApi,
+  listarHistoricoImportacaoFaturaApi,
   processarFaturaCartaoApi,
 } from "@/features/ia/api/importacao-fatura-api"
 import { listarCategoriasApi, type CategoriaApi } from "@/features/transacoes/api/transacoes-api"
@@ -49,6 +51,7 @@ export function PaginaIa() {
   const [contaId, setContaId] = React.useState("")
   const [arquivo, setArquivo] = React.useState<File | null>(null)
   const [analise, setAnalise] = React.useState<AnaliseFaturaApi | null>(null)
+  const [historicoExpandidoId, setHistoricoExpandidoId] = React.useState<string | null>(null)
   const [mensagemErro, setMensagemErro] = React.useState("")
   const [mensagemSucesso, setMensagemSucesso] = React.useState("")
 
@@ -60,17 +63,27 @@ export function PaginaIa() {
     queryKey: ["categorias"],
     queryFn: listarCategoriasApi,
   })
+  const historicoImportacoesQuery = useQuery({
+    queryKey: ["historico-importacao-fatura", contaId],
+    queryFn: () => listarHistoricoImportacaoFaturaApi(contaId),
+    enabled: Boolean(contaId),
+  })
 
   const contas = contasQuery.data ?? []
   const cartoes = contas.filter((conta) => conta.tipo === "cartao_credito")
   const contasSelecionaveis = cartoes.length > 0 ? cartoes : contas
   const semCartaoDedicado = cartoes.length === 0 && contas.length > 0
+  const contaSelecionada = contasSelecionaveis.find((conta) => conta.id === contaId) ?? null
 
   React.useEffect(() => {
     if (!contaId && contasSelecionaveis.length > 0) {
       setContaId(contasSelecionaveis[0].id)
     }
   }, [contaId, contasSelecionaveis])
+
+  React.useEffect(() => {
+    setHistoricoExpandidoId(null)
+  }, [contaId])
 
   const analisarMutation = useMutation({
     mutationFn: async () => {
@@ -104,18 +117,22 @@ export function PaginaIa() {
       processarFaturaCartaoApi({
         contaId: payload.contaId,
         referencia: payload.referencia,
+        nomeArquivo: payload.nomeArquivo,
         cartaoFinal: payload.cartaoFinal,
+        vencimento: payload.vencimento,
+        totalFatura: payload.totalFatura,
         itens: payload.itens,
       }),
     onSuccess: async (data) => {
       await queryClient.invalidateQueries({ queryKey: ["transacoes"] })
       await queryClient.invalidateQueries({ queryKey: ["contas"] })
       await queryClient.invalidateQueries({ queryKey: ["categorias"] })
+      await queryClient.invalidateQueries({ queryKey: ["historico-importacao-fatura"] })
       setMensagemErro("")
       setMensagemSucesso(
-        `${data.totalProcessado} lancamentos enviados para o sistema. Valor total ${formatarMoeda(
+        `${data.totalProcessado} transacoes criadas no sistema. Valor total ${formatarMoeda(
           data.valorTotalProcessado
-        )}.`
+        )}, incluindo parcelas futuras quando identificadas.`
       )
       setModalRascunhoAberto(false)
     },
@@ -150,11 +167,53 @@ export function PaginaIa() {
   const contaDestinoAnalise = analise
     ? contas.find((conta) => conta.id === analise.contaId)
     : null
+  const diferencaParaFatura = analise ? Math.abs(totalSelecionado - analise.totalFatura) : 0
+  const haDivergenciaComFatura = diferencaParaFatura >= 0.01
+  const historicoImportacoes = historicoImportacoesQuery.data ?? []
+
+  const formatarDataHoraCurta = (valor: string) =>
+    new Intl.DateTimeFormat("pt-BR", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(valor))
 
   const processarAnalise = async () => {
     if (!analise) {
       return
     }
+
+    const itemInvalido = analise.itens
+      .filter((item) => item.selecionado)
+      .find((item) => {
+        const possuiParcelaAtual = item.parcelaAtual !== null && item.parcelaAtual !== undefined
+        const possuiTotalParcelas = item.totalParcelas !== null && item.totalParcelas !== undefined
+
+        if (!possuiParcelaAtual && !possuiTotalParcelas) {
+          return false
+        }
+
+        if (!possuiParcelaAtual || !possuiTotalParcelas) {
+          return true
+        }
+
+        return (
+          item.parcelaAtual! < 1 ||
+          item.totalParcelas! < 2 ||
+          item.parcelaAtual! > item.totalParcelas!
+        )
+      })
+
+    if (itemInvalido) {
+      setMensagemSucesso("")
+      setMensagemErro(
+        `Revise o parcelamento de "${itemInvalido.descricao}". Informe parcela atual e total de parcelas validos, ou deixe ambos vazios para compra a vista.`
+      )
+      return
+    }
+
     await processarMutation.mutateAsync(analise)
   }
 
@@ -184,6 +243,36 @@ export function PaginaIa() {
         categoriaNova: false,
         grupoCategoria: categoria.grupo,
         tipoDespesaCategoria: categoria.tipoDespesa ?? "VARIAVEL",
+      }
+    })
+  }
+
+  const atualizarParcelamento = (
+    itemId: string,
+    campo: "parcelaAtual" | "totalParcelas",
+    valor: string
+  ) => {
+    atualizarItem(itemId, (item) => {
+      const numero = valor.trim() === "" ? null : Number(valor)
+      const parcelaAtual = campo === "parcelaAtual" ? numero : item.parcelaAtual
+      const totalParcelas = campo === "totalParcelas" ? numero : item.totalParcelas
+      const possuiParcelamento = Boolean(
+        parcelaAtual &&
+        totalParcelas &&
+        Number.isInteger(parcelaAtual) &&
+        Number.isInteger(totalParcelas) &&
+        parcelaAtual > 0 &&
+        totalParcelas > 1
+      )
+
+      return {
+        ...item,
+        [campo]: Number.isFinite(numero) || numero === null ? numero : null,
+        tipoParcelamento: possuiParcelamento
+          ? item.tipoParcelamento === "PARCELADA_BANCO"
+            ? "PARCELADA_BANCO"
+            : "PARCELADA_EXTERNA"
+          : "AVISTA",
       }
     })
   }
@@ -276,21 +365,21 @@ export function PaginaIa() {
 
                     <div className="grid gap-3 md:grid-cols-3">
                       <div className="rounded-md border border-border/70 p-4">
-                        <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">1. Upload</p>
+                        <p className="text-xs  tracking-[0.18em] text-muted-foreground">1. Upload</p>
                         <p className="mt-2 text-sm font-medium">PDF da fatura do mes</p>
                         <p className="mt-1 text-xs text-muted-foreground">
                           O sistema extrai o detalhamento do banco e separa compras, creditos e parcelamentos.
                         </p>
                       </div>
                       <div className="rounded-md border border-border/70 p-4">
-                        <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">2. Analise</p>
+                        <p className="text-xs  tracking-[0.18em] text-muted-foreground">2. Analise</p>
                         <p className="mt-2 text-sm font-medium">Categorizacao automatica</p>
                         <p className="mt-1 text-xs text-muted-foreground">
                           A IA sugere categorias e detecta compras a vista, parceladas externas e parceladas no banco.
                         </p>
                       </div>
                       <div className="rounded-md border border-border/70 p-4">
-                        <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">3. Rascunho</p>
+                        <p className="text-xs  tracking-[0.18em] text-muted-foreground">3. Rascunho</p>
                         <p className="mt-2 text-sm font-medium">Modal de revisao</p>
                         <p className="mt-1 text-xs text-muted-foreground">
                           O resultado abre em um modal grande para voce ajustar tudo antes de gravar.
@@ -368,12 +457,17 @@ export function PaginaIa() {
                               <p className="mt-2 text-lg font-semibold">{formatarMoeda(analise.totalFatura)}</p>
                             </div>
                             <div className="rounded-md border border-border/70 p-4">
-                              <p className="text-xs text-muted-foreground">Lancamentos importaveis</p>
+                              <p className="text-xs text-muted-foreground">Compras identificadas</p>
                               <p className="mt-2 text-lg font-semibold">{formatarMoeda(totalSelecionado)}</p>
                             </div>
                             <div className="rounded-md border border-border/70 p-4">
                               <p className="text-xs text-muted-foreground">Itens ignorados</p>
                               <p className="mt-2 text-lg font-semibold">{analise.itensIgnorados.length}</p>
+                              {analise.resumo.valorIgnorado > 0 ? (
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                  {formatarMoeda(analise.resumo.valorIgnorado)} em creditos, pagamentos ou estornos
+                                </p>
+                              ) : null}
                             </div>
                             <div className="rounded-md border border-border/70 p-4">
                               <p className="text-xs text-muted-foreground">Categorias novas</p>
@@ -381,12 +475,20 @@ export function PaginaIa() {
                             </div>
                           </div>
 
+                          {haDivergenciaComFatura ? (
+                            <div className="rounded-md border border-amber-500/30 bg-amber-500/8 p-4 text-sm text-amber-700 dark:text-amber-300">
+                              O rascunho reflete as compras e debitos identificados no ciclo. O total da fatura pode ser
+                              menor porque o PDF tambem considera saldo anterior, pagamentos e estornos. Nesta leitura,
+                              {` ${formatarMoeda(analise.resumo.valorIgnorado)} `}foram mantidos fora da importacao automatica.
+                            </div>
+                          ) : null}
+
                           <div className="space-y-3">
                             {analise.itens.map((item) => {
                               const valorCategoria = item.categoriaId ?? "__nova__"
 
                               return (
-                                <div key={item.id} className="rounded-xl border border-border/70 p-4">
+                                <div key={item.id} className="rounded-md border border-border/70 p-4">
                                   <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                                     <label className="flex items-center gap-3 text-sm font-medium">
                                       <input
@@ -480,6 +582,41 @@ export function PaginaIa() {
                                     </div>
                                   </div>
 
+                                  <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+                                    <div className="space-y-1.5">
+                                      <Label className="text-xs font-medium">Parcela do mes atual</Label>
+                                      <Input
+                                        min="1"
+                                        step="1"
+                                        type="number"
+                                        placeholder="Ex: 6"
+                                        value={item.parcelaAtual ?? ""}
+                                        onChange={(event) =>
+                                          atualizarParcelamento(item.id, "parcelaAtual", event.target.value)
+                                        }
+                                      />
+                                    </div>
+
+                                    <div className="space-y-1.5">
+                                      <Label className="text-xs font-medium">Total de parcelas</Label>
+                                      <Input
+                                        min="2"
+                                        step="1"
+                                        type="number"
+                                        placeholder="Ex: 12"
+                                        value={item.totalParcelas ?? ""}
+                                        onChange={(event) =>
+                                          atualizarParcelamento(item.id, "totalParcelas", event.target.value)
+                                        }
+                                      />
+                                    </div>
+                                  </div>
+
+                                  <p className="mt-2 text-xs text-muted-foreground">
+                                    Preencha os dois campos para importar como parcelada. Se deixar ambos vazios, o
+                                    lancamento sera tratado como compra a vista.
+                                  </p>
+
                                   {!item.categoriaId ? (
                                     <div className="mt-4 grid gap-4 md:grid-cols-[1fr_0.6fr]">
                                       <div className="space-y-1.5">
@@ -527,7 +664,7 @@ export function PaginaIa() {
                           </div>
 
                           {analise.itensIgnorados.length > 0 ? (
-                            <div className="rounded-xl border border-dashed border-border/70 p-4">
+                            <div className="rounded-md border border-dashed border-border/70 p-4">
                               <div className="mb-3 flex items-center gap-2">
                                 <IconAlertTriangle className="size-4 text-muted-foreground" />
                                 <p className="text-sm font-medium">Itens ignorados automaticamente</p>
@@ -593,21 +730,21 @@ export function PaginaIa() {
 
             <div className="grid gap-3 md:grid-cols-3">
               <div className="rounded-md border border-border/70 p-4">
-                <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">1. Modal</p>
+                <p className="text-xs  tracking-[0.18em] text-muted-foreground">1. Modal</p>
                 <p className="mt-2 text-sm font-medium">Upload guiado</p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   A importacao agora comeca em um modal dedicado, sem ocupar a tela principal.
                 </p>
               </div>
               <div className="rounded-md border border-border/70 p-4">
-                <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">2. IA</p>
+                <p className="text-xs  tracking-[0.18em] text-muted-foreground">2. IA</p>
                 <p className="mt-2 text-sm font-medium">Leitura e classificacao</p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   A analise continua identificando categorias, parcelamentos externos e parcelamentos do banco.
                 </p>
               </div>
               <div className="rounded-md border border-border/70 p-4">
-                <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">3. Rascunho</p>
+                <p className="text-xs  tracking-[0.18em] text-muted-foreground">3. Rascunho</p>
                 <p className="mt-2 text-sm font-medium">Revisao em modal grande</p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   O rascunho completo com edicao dos itens tambem abre em modal, com scroll proprio.
@@ -634,14 +771,14 @@ export function PaginaIa() {
               <>
                 <div className="grid gap-3 md:grid-cols-2">
                   <div className="rounded-md border border-border/70 p-4">
-                    <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Referencia</p>
+                    <p className="text-xs  tracking-[0.18em] text-muted-foreground">Referencia</p>
                     <p className="mt-2 text-lg font-semibold">{analise.referencia}</p>
                     <p className="mt-1 text-xs text-muted-foreground">
                       Vence em {formatarData(analise.vencimento)}
                     </p>
                   </div>
                   <div className="rounded-md border border-border/70 p-4">
-                    <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Cartao</p>
+                    <p className="text-xs  tracking-[0.18em] text-muted-foreground">Cartao</p>
                     <p className="mt-2 text-lg font-semibold">
                       {analise.contaNome}
                       {analise.cartaoFinal ? ` • final ${analise.cartaoFinal}` : ""}
@@ -656,12 +793,17 @@ export function PaginaIa() {
                     <p className="mt-2 text-lg font-semibold">{formatarMoeda(analise.totalFatura)}</p>
                   </div>
                   <div className="rounded-md border border-border/70 p-4">
-                    <p className="text-xs text-muted-foreground">Lancamentos importaveis</p>
+                    <p className="text-xs text-muted-foreground">Compras identificadas</p>
                     <p className="mt-2 text-lg font-semibold">{formatarMoeda(totalSelecionado)}</p>
                   </div>
                   <div className="rounded-md border border-border/70 p-4">
                     <p className="text-xs text-muted-foreground">Itens ignorados</p>
                     <p className="mt-2 text-lg font-semibold">{analise.itensIgnorados.length}</p>
+                    {analise.resumo.valorIgnorado > 0 ? (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {formatarMoeda(analise.resumo.valorIgnorado)} em creditos, pagamentos ou estornos
+                      </p>
+                    ) : null}
                   </div>
                   <div className="rounded-md border border-border/70 p-4">
                     <p className="text-xs text-muted-foreground">Categorias novas</p>
@@ -709,6 +851,132 @@ export function PaginaIa() {
         </Card>
       </section>
 
+      <section>
+        <Card>
+          <CardHeader className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+            <div>
+              <CardTitle>Historico de importacoes por cartao</CardTitle>
+              <CardDescription>
+                Cada processamento vira um registro permanente para evitar que a proxima fatura repita gastos ja importados.
+              </CardDescription>
+            </div>
+            <div className="flex items-center gap-2 rounded-md border border-border/70 px-3 py-2 text-sm text-muted-foreground">
+              <IconHistory className="size-4" />
+              {contaSelecionada ? contaSelecionada.nome : "Selecione um cartao"}
+            </div>
+          </CardHeader>
+          <CardContent>
+            {!contaId ? (
+              <div className="rounded-md border border-dashed border-border/70 p-5 text-sm text-muted-foreground">
+                Escolha um cartao para ver o historico das faturas processadas.
+              </div>
+            ) : historicoImportacoesQuery.isLoading ? (
+              <div className="rounded-md border border-dashed border-border/70 p-5 text-sm text-muted-foreground">
+                Carregando historico de importacoes...
+              </div>
+            ) : historicoImportacoes.length === 0 ? (
+              <div className="rounded-md border border-dashed border-border/70 p-5 text-sm text-muted-foreground">
+                Ainda nao ha importacoes processadas para este cartao. A primeira importacao concluida passa a alimentar o historico e a bloquear repeticoes futuras.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {historicoImportacoes.map((importacao) => (
+                  <div key={importacao.id} className="rounded-md border border-border/70 p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold">{importacao.referencia}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {importacao.vencimento
+                            ? `Vence em ${formatarData(importacao.vencimento)}`
+                            : "Vencimento nao informado"}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="secondary">
+                          {importacao.cartaoFinal
+                            ? `${importacao.contaNome} • final ${importacao.cartaoFinal}`
+                            : importacao.contaNome}
+                        </Badge>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            setHistoricoExpandidoId((atual) =>
+                              atual === importacao.id ? null : importacao.id
+                            )
+                          }
+                        >
+                          {historicoExpandidoId === importacao.id
+                            ? "Ocultar transacoes"
+                            : `Ver transacoes (${importacao.transacoes.length})`}
+                        </Button>
+                      </div>
+                    </div>
+                    <div className="mt-4 space-y-2 text-sm">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-muted-foreground">Importado do PDF</span>
+                        <span className="font-medium">{formatarMoeda(importacao.valorImportadoPdf)}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-muted-foreground">Itens processados</span>
+                        <span className="font-medium">{importacao.totalItensImportados}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-muted-foreground">Lancamentos gerados</span>
+                        <span className="font-medium">{importacao.totalLancamentosGerados}</span>
+                      </div>
+                      {importacao.totalFatura ? (
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="text-muted-foreground">Total da fatura</span>
+                          <span className="font-medium">{formatarMoeda(importacao.totalFatura)}</span>
+                        </div>
+                      ) : null}
+                    </div>
+                    <div className="mt-4 border-t border-border/70 pt-3 text-xs text-muted-foreground">
+                      <p>{importacao.nomeArquivo}</p>
+                      <p className="mt-1">Processada em {formatarDataHoraCurta(importacao.importadoEm)}</p>
+                    </div>
+                    {historicoExpandidoId === importacao.id ? (
+                      <div className="mt-4 border-t border-border/70 pt-4">
+                        <div className="mb-3 flex items-center justify-between gap-3">
+                          <p className="text-sm font-medium">Transacoes desta importacao</p>
+                          <p className="text-xs text-muted-foreground">
+                            {importacao.transacoes.length} registro(s) vinculados
+                          </p>
+                        </div>
+                        <div className="space-y-2">
+                          {importacao.transacoes.map((transacao) => (
+                            <div
+                              key={transacao.id}
+                              className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-sm font-medium">{transacao.descricao}</p>
+                                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                                  <span>{formatarData(transacao.dataReferencia)}</span>
+                                  {transacao.parcelaAtual && transacao.totalParcelas ? (
+                                    <Badge variant="outline">
+                                      {transacao.parcelaAtual}/{transacao.totalParcelas}
+                                    </Badge>
+                                  ) : (
+                                    <Badge variant="outline">A vista</Badge>
+                                  )}
+                                </div>
+                              </div>
+                              <p className="text-sm font-semibold">{formatarMoeda(transacao.valor)}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </section>
+
       <section className="grid gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-1">
           <CardHeader>
@@ -733,7 +1001,7 @@ export function PaginaIa() {
                 <p className="text-sm font-medium">Parcelamentos externos</p>
               </div>
               <p className="text-xs text-muted-foreground">
-                Compras com parcela 01/12, 02/12 e afins entram como lancamentos do mes, preservando o contexto da parcela.
+                Compras com parcela 01/12, 02/12 e afins viram uma serie completa no sistema, incluindo os meses futuros.
               </p>
             </div>
             <div className="rounded-md border border-border/70 p-4">

@@ -1,57 +1,40 @@
 import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
-  Cell,
   CartesianGrid,
+  Cell,
   Line,
   LineChart,
-  Legend,
   Pie,
   PieChart,
-  ReferenceArea,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts"
 import {
-  IconAdjustmentsHorizontal,
-  IconAlertTriangle,
-  IconArrowDownRight,
-  IconBulb,
-  IconCalendarStats,
-  IconChevronDown,
-  IconChevronUp,
+  IconChevronRight,
   IconCreditCard,
-  IconEye,
-  IconEyeOff,
-  IconFilter,
-  IconGripVertical,
-  IconLayoutDashboard,
-  IconPigMoney,
-  IconTrendingDown,
-  IconWallet,
+  IconLayoutGrid,
+  IconTarget,
+  IconTrendingUp,
 } from "@tabler/icons-react"
 
-import { listarContasApi } from "@/features/contas/api/contas-api"
 import { useAuth } from "@/app/auth"
-
-import {
-  listarCategoriasApi,
-  listarTransacoesApi,
-} from "@/features/transacoes/api/transacoes-api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
-import { Progress } from "@/components/ui/progress"
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover"
 import {
   Select,
   SelectContent,
@@ -59,93 +42,163 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { listarContasApi } from "@/features/contas/api/contas-api"
+import {
+  listarCategoriasApi,
+  listarTransacoesApi,
+} from "@/features/transacoes/api/transacoes-api"
 import { cn } from "@/lib/utils"
 import { LogoBanco } from "@/shared/components/logo-banco"
-
 import {
   formatarData,
   formatarMoeda,
   formatarPercentual,
+  obterSimboloMoeda,
 } from "@/shared/lib/formatadores"
-import { CabecalhoPagina } from "@/shared/components/cabecalho-pagina"
-import { CardMetrica } from "@/shared/components/card-metrica"
 
-const cores = [
-  "var(--color-chart-1)",
-  "var(--color-chart-2)",
-  "var(--color-chart-3)",
-  "var(--color-chart-4)",
-  "var(--color-chart-5)",
-  "var(--color-primary)",
+const CHAVE_VISIBILIDADE_DASHBOARD = "kofre.dashboard.sections.v1"
+
+const paletaCategorias = [
+  "#8A93A5",
+  "#B96018",
+  "#1CB6D4",
+  "#6F52F5",
+  "#5C667A",
+  "#F59E0B",
+  "#10B981",
+  "#F97316",
 ]
 
-const CHAVE_LOCAL_STORAGE_DASHBOARD = "kofre.dashboard.widgets.v2"
+type ModoComparacao = "despesa" | "receita"
 
-type FiltroDashboard = "TODOS" | "GERAL" | "ANALISE" | "PLANEJAMENTO" | "MOVIMENTO"
-type CategoriaWidget = "GERAL" | "ANALISE" | "PLANEJAMENTO" | "MOVIMENTO"
-type TamanhoWidget = "P" | "M" | "G" | "XL"
-type HorizonteFuturo = "3" | "6" | "12"
-type WidgetId =
-  | "saldo-contas"
-  | "faturas-cartao"
-  | "despesas-mes"
-  | "parcelas-futuras"
-  | "gastos-futuros"
-  | "compromissos-futuros"
-  | "saude-financeira"
-  | "insights-projecao"
-  | "evolucao-saldo"
-  | "distribuicao-gastos"
-  | "transacoes-recentes"
-  | "metas-andamento"
-  | "orcamentos"
+type SectionId =
+  | "saldo"
+  | "faturas"
+  | "investimentos-nacionais"
+  | "investimentos-internacionais"
+  | "comparacao"
+  | "categorias"
+  | "orcamento"
+  | "revisar"
+  | "transacoes"
+  | "principais-categorias"
+  | "evolucao-grupo"
+  | "despesas-grupo"
 
-type ConfiguracaoWidget = {
-  id: WidgetId
-  visivel: boolean
-  tamanho: TamanhoWidget
+type ConfiguracaoSecoes = Record<SectionId, boolean>
+
+const configuracaoPadrao: ConfiguracaoSecoes = {
+  saldo: true,
+  faturas: true,
+  "investimentos-nacionais": true,
+  "investimentos-internacionais": true,
+  comparacao: true,
+  categorias: true,
+  orcamento: true,
+  revisar: true,
+  transacoes: true,
+  "principais-categorias": true,
+  "evolucao-grupo": true,
+  "despesas-grupo": true,
 }
 
-type DefinicaoWidget = {
-  id: WidgetId
+const secoesConfiguraveis: Array<{
+  id: SectionId
   titulo: string
   descricao: string
-  categoria: CategoriaWidget
-  tamanhosDisponiveis: TamanhoWidget[]
-  render: (tamanho: TamanhoWidget) => React.ReactNode
+}> = [
+  {
+    id: "saldo",
+    titulo: "Saldo em Conta",
+    descricao: "Saldo total e distribuicao por conta.",
+  },
+  {
+    id: "faturas",
+    titulo: "Faturas de Cartao",
+    descricao: "Comprometimento atual dos cartoes.",
+  },
+  {
+    id: "investimentos-nacionais",
+    titulo: "Investimentos Nacionais",
+    descricao: "Posicao das contas de investimento.",
+  },
+  {
+    id: "investimentos-internacionais",
+    titulo: "Investimentos Internacionais",
+    descricao: "Posicao de corretoras e ativos externos.",
+  },
+  {
+    id: "comparacao",
+    titulo: "Comparacao 30 dias",
+    descricao: "Linha acumulada entre mes atual e anterior.",
+  },
+  {
+    id: "categorias",
+    titulo: "Gastos por Categoria",
+    descricao: "Distribuicao e peso das categorias.",
+  },
+  {
+    id: "orcamento",
+    titulo: "Orcamento",
+    descricao: "Estado vazio para criacao de budgets.",
+  },
+  {
+    id: "revisar",
+    titulo: "Para Revisar",
+    descricao: "Itens recentes para confirmar classificacao.",
+  },
+  {
+    id: "transacoes",
+    titulo: "Transacoes",
+    descricao: "Lista das movimentacoes mais recentes.",
+  },
+  {
+    id: "principais-categorias",
+    titulo: "Principais Categorias",
+    descricao: "Ranking atual contra periodo anterior.",
+  },
+  {
+    id: "evolucao-grupo",
+    titulo: "Evolucao por Grupo",
+    descricao: "Serie temporal por grupo selecionado.",
+  },
+  {
+    id: "despesas-grupo",
+    titulo: "Despesas por Grupo",
+    descricao: "Composicao mensal empilhada.",
+  },
+]
+
+const heroSections: SectionId[] = [
+  "saldo",
+  "faturas",
+  "investimentos-nacionais",
+  "investimentos-internacionais",
+]
+
+const detailSections: SectionId[] = [
+  "comparacao",
+  "categorias",
+  "orcamento",
+  "revisar",
+  "transacoes",
+  "principais-categorias",
+  "evolucao-grupo",
+  "despesas-grupo",
+]
+
+const nomesTipoConta: Record<string, string> = {
+  corrente: "Conta Corrente",
+  poupanca: "Poupanca",
+  investimento: "Investimentos",
+  carteira: "Carteira",
+  cartao_credito: "Cartao de credito",
+  cripto: "Cripto",
 }
-
-const filtrosDashboard: { id: FiltroDashboard; rotulo: string }[] = [
-  { id: "TODOS", rotulo: "Todos" },
-  { id: "GERAL", rotulo: "Geral" },
-  { id: "ANALISE", rotulo: "Analise" },
-  { id: "PLANEJAMENTO", rotulo: "Planejamento" },
-  { id: "MOVIMENTO", rotulo: "Movimento" },
-]
-
-const configuracaoWidgetPadrao: ConfiguracaoWidget[] = [
-  { id: "saldo-contas", visivel: true, tamanho: "M" },
-  { id: "faturas-cartao", visivel: true, tamanho: "M" },
-  { id: "despesas-mes", visivel: true, tamanho: "M" },
-  { id: "parcelas-futuras", visivel: true, tamanho: "M" },
-  { id: "gastos-futuros", visivel: true, tamanho: "G" },
-  { id: "compromissos-futuros", visivel: true, tamanho: "M" },
-  { id: "saude-financeira", visivel: true, tamanho: "M" },
-  { id: "insights-projecao", visivel: true, tamanho: "G" },
-  { id: "evolucao-saldo", visivel: true, tamanho: "XL" },
-  { id: "distribuicao-gastos", visivel: true, tamanho: "G" },
-  { id: "transacoes-recentes", visivel: true, tamanho: "G" },
-  { id: "metas-andamento", visivel: true, tamanho: "G" },
-  { id: "orcamentos", visivel: true, tamanho: "M" },
-]
 
 function obterDataLocal(dataIso: string) {
   const [ano, mes, dia] = dataIso.split("-").map(Number)
   return new Date(ano ?? 0, (mes ?? 1) - 1, dia ?? 1)
-}
-
-function obterNomeMesAtual() {
-  return new Intl.DateTimeFormat("pt-BR", { month: "long" }).format(new Date())
 }
 
 function obterInicioMes(data: Date) {
@@ -154,10 +207,6 @@ function obterInicioMes(data: Date) {
 
 function adicionarMes(data: Date, quantidade: number) {
   return new Date(data.getFullYear(), data.getMonth() + quantidade, 1)
-}
-
-function obterChaveMes(data: Date) {
-  return `${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, "0")}`
 }
 
 function formatarRotuloMes(data: Date) {
@@ -169,579 +218,732 @@ function formatarRotuloMes(data: Date) {
     .replace(".", "")
 }
 
-function calcularFluxoLiquido(valor: number, tipo: "receita" | "despesa" | "transferencia") {
-  return tipo === "receita" ? valor : -valor
+function obterEmojiCategoria(categoria: string) {
+  const chave = categoria.toLowerCase()
+
+  if (chave.includes("morad")) return "🏠"
+  if (chave.includes("transport")) return "🚗"
+  if (chave.includes("emprest")) return "🏦"
+  if (chave.includes("imposto")) return "📋"
+  if (chave.includes("merc") || chave.includes("super")) return "🛍️"
+  if (chave.includes("saude")) return "💊"
+  if (chave.includes("aliment")) return "🍽️"
+  if (chave.includes("compra")) return "🛒"
+  if (chave.includes("serv")) return "💻"
+  if (chave.includes("telecom")) return "📱"
+
+  return "📦"
 }
 
-function classNameTamanhoWidget(tamanho: TamanhoWidget) {
-  switch (tamanho) {
-    case "P":
-      return "xl:col-span-3"
-    case "M":
-      return "xl:col-span-4"
-    case "G":
-      return "xl:col-span-6"
-    case "XL":
-      return "xl:col-span-12"
-    default:
-      return "xl:col-span-4"
+function obterConfigDaCategoria(categoria: string, indice: number) {
+  return {
+    cor: paletaCategorias[indice % paletaCategorias.length],
+    emoji: obterEmojiCategoria(categoria),
   }
 }
 
-function alturaGraficoLinha(tamanho: TamanhoWidget) {
-  switch (tamanho) {
-    case "P":
-      return "h-60"
-    case "M":
-      return "h-72"
-    case "G":
-      return "h-80"
-    case "XL":
-      return "h-96"
-    default:
-      return "h-80"
+function variantPorVariacao(valor: number | null) {
+  if (valor === null) return "secondary" as const
+  if (valor <= 0) return "success" as const
+  return "destructive" as const
+}
+
+function lerConfiguracaoSecoes() {
+  try {
+    if (typeof window === "undefined") {
+      return configuracaoPadrao
+    }
+
+    const salvo = window.localStorage.getItem(CHAVE_VISIBILIDADE_DASHBOARD)
+    if (!salvo) {
+      return configuracaoPadrao
+    }
+
+    const parsed = JSON.parse(salvo) as Partial<ConfiguracaoSecoes>
+    return {
+      ...configuracaoPadrao,
+      ...parsed,
+    }
+  } catch {
+    return configuracaoPadrao
   }
 }
 
-function alturaGraficoRosca(tamanho: TamanhoWidget) {
-  switch (tamanho) {
-    case "P":
-      return "h-56"
-    case "M":
-      return "h-60"
-    case "G":
-      return "h-68"
-    case "XL":
-      return "h-72"
-    default:
-      return "h-60"
-  }
-}
-
-function CardWidget({
+function CardBase({
   titulo,
-  descricao,
+  action,
   children,
-  acoes,
+  className,
+  contentClassName,
 }: {
-  titulo: string
-  descricao: string
+  titulo: React.ReactNode
+  action?: React.ReactNode
   children: React.ReactNode
-  acoes?: React.ReactNode
+  className?: string
+  contentClassName?: string
 }) {
   return (
-    <Card className="border-border/70">
-      <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
-        <div className="space-y-1">
-          <CardTitle className="text-base">{titulo}</CardTitle>
-          <CardDescription>{descricao}</CardDescription>
+    <Card
+      className={cn(
+        "rounded-md border-border/60 bg-card/80 shadow-none backdrop-blur",
+        className
+      )}
+    >
+      <CardHeader className="gap-2 px-5 pt-5 pb-3 sm:px-6">
+        <div className="flex items-start justify-between gap-4">
+          <CardTitle className="text-sm font-semibold text-muted-foreground">
+            {titulo}
+          </CardTitle>
+          {action ? <div className="shrink-0">{action}</div> : null}
         </div>
-        {acoes ? <div className="shrink-0">{acoes}</div> : null}
       </CardHeader>
-      <CardContent>{children}</CardContent>
+      <CardContent className={cn("px-5 pb-5 sm:px-6", contentClassName)}>
+        {children}
+      </CardContent>
     </Card>
   )
 }
 
-export function PaginaDashboard() {
-  const { nome, email } = useAuth()
-  const [filtroAtivo, setFiltroAtivo] = React.useState<FiltroDashboard>("TODOS")
-  const [horizonteFuturo, setHorizonteFuturo] = React.useState<HorizonteFuturo>("3")
-  const [customizacaoAberta, setCustomizacaoAberta] = React.useState(false)
-  const [configuracaoWidgets, setConfiguracaoWidgets] =
-    React.useState<ConfiguracaoWidget[]>(() => {
-      try {
-        const salvo =
-          typeof window !== "undefined"
-            ? window.localStorage.getItem(CHAVE_LOCAL_STORAGE_DASHBOARD)
-            : null
-        if (!salvo) return configuracaoWidgetPadrao
-        const parsed = JSON.parse(salvo) as Array<
-          Partial<ConfiguracaoWidget> & { id?: string }
-        >
-        if (!Array.isArray(parsed)) return configuracaoWidgetPadrao
-        return configuracaoWidgetPadrao.map((padrao) => {
-          const salvoItem = parsed.find((item) => item.id === padrao.id)
-          return {
-            ...padrao,
-            visivel: salvoItem?.visivel ?? padrao.visivel,
-            tamanho:
-              salvoItem?.tamanho && ["P", "M", "G", "XL"].includes(salvoItem.tamanho)
-                ? (salvoItem.tamanho as TamanhoWidget)
-                : padrao.tamanho,
-          }
+function HeroMetricCard({
+  titulo,
+  children,
+  className,
+}: {
+  titulo: string
+  children: React.ReactNode
+  className?: string
+}) {
+  return (
+    <Card
+      className={cn(
+        "min-w-[280px] rounded-md border-border/60 bg-card/80 shadow-none backdrop-blur sm:min-w-0",
+        className
+      )}
+    >
+      <CardHeader className="px-5 pt-5 pb-0">
+        <CardTitle className="text-sm font-semibold text-muted-foreground">
+          {titulo}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="px-5 pt-3 pb-5">{children}</CardContent>
+    </Card>
+  )
+}
+
+function EstadoVazioCard({
+  titulo,
+  descricao,
+  icon,
+  action,
+}: {
+  titulo: string
+  descricao: string
+  icon: React.ReactNode
+  action?: React.ReactNode
+}) {
+  return (
+    <div className="flex h-full min-h-[180px] flex-col items-center justify-center px-4 py-6 text-center">
+      <div className="mb-3 flex size-14 items-center justify-center rounded-md bg-gradient-to-br from-primary/15 to-primary/5 text-primary">
+        {icon}
+      </div>
+      <p className="text-base font-medium text-foreground">{titulo}</p>
+      <p className="mt-1 max-w-[180px] text-xs leading-5 text-muted-foreground">
+        {descricao}
+      </p>
+      {action ? <div className="mt-4">{action}</div> : null}
+    </div>
+  )
+}
+
+function TooltipComparacao({
+  active,
+  payload,
+  label,
+  formatarValor,
+}: {
+  active?: boolean
+  payload?: Array<{
+    value?: number | null
+    dataKey?: string
+    payload?: {
+      atual?: number | null
+      anterior?: number
+      principalAnteriorDescricao?: string
+      principalAnteriorValor?: number
+    }
+  }>
+  label?: string | number
+  formatarValor: (valor: number) => string
+}) {
+  if (!active || !payload?.length) {
+    return null
+  }
+
+  const item = payload[0]?.payload
+  const atual = item?.atual ?? 0
+  const anterior = item?.anterior ?? 0
+
+  return (
+    <div className="min-w-[280px] rounded-md border border-border/70 bg-popover/95 p-4 shadow-2xl backdrop-blur">
+      <p className="text-lg font-semibold text-foreground">
+        Dia {label} - Comparacao
+      </p>
+      <div className="mt-3 space-y-4">
+        <div className="border-t border-border/60 pt-4">
+          <div className="flex items-center gap-2">
+            <span className="size-2.5 rounded-md bg-emerald-400" />
+            <span className="text-sm text-muted-foreground">Mes atual</span>
+          </div>
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <span className="text-sm text-muted-foreground">Acumulado:</span>
+            <span className="text-[1.75rem] font-semibold text-emerald-400">
+              {formatarValor(atual)}
+            </span>
+          </div>
+        </div>
+
+        <div className="border-t border-border/60 pt-4">
+          <div className="flex items-center gap-2">
+            <span className="size-2.5 rounded-md bg-slate-400" />
+            <span className="text-sm text-muted-foreground">Mes passado</span>
+          </div>
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <span className="text-sm text-muted-foreground">Acumulado:</span>
+            <span className="text-[1.75rem] font-semibold text-slate-300">
+              {formatarValor(anterior)}
+            </span>
+          </div>
+          <div className="mt-2 text-sm text-muted-foreground">
+            Principais transacoes dia:
+          </div>
+          <div className="mt-1 flex items-center justify-between gap-3 text-sm">
+            <span className="truncate text-foreground/85">
+              {item?.principalAnteriorDescricao ?? "Sem destaque"}
+            </span>
+            <span className="shrink-0 font-medium text-amber-400">
+              {formatarValor(item?.principalAnteriorValor ?? 0)}
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function TooltipPadrao({
+  active,
+  payload,
+  label,
+  formatarValor,
+}: {
+  active?: boolean
+  payload?: Array<{ name?: string; value?: number; color?: string }>
+  label?: string | number
+  formatarValor: (valor: number) => string
+}) {
+  if (!active || !payload?.length) {
+    return null
+  }
+
+  return (
+    <div className="rounded-[18px] border border-border/70 bg-popover/95 p-3 shadow-xl backdrop-blur">
+      {label ? (
+        <p className="mb-2 text-sm font-semibold text-foreground">{label}</p>
+      ) : null}
+      <div className="space-y-2">
+        {payload.map((item) => (
+          <div
+            key={`${item.name}-${item.color}`}
+            className="flex items-center justify-between gap-4"
+          >
+            <div className="flex items-center gap-2">
+              <span
+                className="size-2.5 rounded-md"
+                style={{ backgroundColor: item.color ?? "currentColor" }}
+              />
+              <span className="text-xs text-muted-foreground">{item.name}</span>
+            </div>
+            <span className="text-sm font-medium text-foreground">
+              {formatarValor(item.value ?? 0)}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function construirComparacaoAcumulada({
+  diaAtual,
+  modoComparacao,
+  transacoesDoMes,
+  transacoesMesAnterior,
+}: {
+  diaAtual: number
+  modoComparacao: ModoComparacao
+  transacoesDoMes: Array<{
+    data: string
+    tipo: "receita" | "despesa" | "transferencia"
+    valor: number
+  }>
+  transacoesMesAnterior: Array<{
+    data: string
+    tipo: "receita" | "despesa" | "transferencia"
+    valor: number
+    descricao: string
+  }>
+}) {
+  const atualPorDia = new Map<number, number>()
+  const anteriorPorDia = new Map<number, number>()
+  const maiorAnteriorPorDia = new Map<
+    number,
+    { descricao: string; valor: number }
+  >()
+
+  transacoesDoMes
+    .filter((item) => item.tipo === modoComparacao)
+    .forEach((item) => {
+      const dia = obterDataLocal(item.data).getDate()
+      atualPorDia.set(dia, (atualPorDia.get(dia) ?? 0) + item.valor)
+    })
+
+  transacoesMesAnterior
+    .filter((item) => item.tipo === modoComparacao)
+    .forEach((item) => {
+      const dia = obterDataLocal(item.data).getDate()
+      anteriorPorDia.set(dia, (anteriorPorDia.get(dia) ?? 0) + item.valor)
+
+      const atual = maiorAnteriorPorDia.get(dia)
+      if (!atual || item.valor > atual.valor) {
+        maiorAnteriorPorDia.set(dia, {
+          descricao: item.descricao,
+          valor: item.valor,
         })
-      } catch {
-        return configuracaoWidgetPadrao
       }
     })
-  const [widgetArrastandoId, setWidgetArrastandoId] = React.useState<WidgetId | null>(
-    null
-  )
-  const [widgetAlvoId, setWidgetAlvoId] = React.useState<WidgetId | null>(null)
+
+  const resultado: Array<{
+    dia: string
+    atual: number | null
+    anterior: number
+    principalAnteriorDescricao: string
+    principalAnteriorValor: number
+  }> = []
+
+  let acumuladoAtual = 0
+  let acumuladoAnterior = 0
+  let maiorAnteriorCorrente = { descricao: "Sem destaque", valor: 0 }
+
+  for (let indice = 0; indice < 30; indice += 1) {
+    const dia = indice + 1
+
+    if (dia <= diaAtual) {
+      acumuladoAtual += atualPorDia.get(dia) ?? 0
+    }
+
+    acumuladoAnterior += anteriorPorDia.get(dia) ?? 0
+
+    const maiorDoDia = maiorAnteriorPorDia.get(dia)
+    if (maiorDoDia && maiorDoDia.valor >= maiorAnteriorCorrente.valor) {
+      maiorAnteriorCorrente = maiorDoDia
+    }
+
+    resultado.push({
+      dia: String(dia),
+      atual: dia <= diaAtual ? acumuladoAtual : null,
+      anterior: acumuladoAnterior,
+      principalAnteriorDescricao: maiorAnteriorCorrente.descricao,
+      principalAnteriorValor: maiorAnteriorCorrente.valor,
+    })
+  }
+
+  return resultado
+}
+
+export function PaginaDashboard() {
+  const { nome, moeda } = useAuth()
+  const [modoComparacao, setModoComparacao] =
+    React.useState<ModoComparacao>("despesa")
+  const [configuracaoSecoes, setConfiguracaoSecoes] =
+    React.useState<ConfiguracaoSecoes>(lerConfiguracaoSecoes)
+  const [grupoSelecionado, setGrupoSelecionado] = React.useState("")
 
   const contasQuery = useQuery({
     queryKey: ["contas"],
     queryFn: listarContasApi,
   })
+
   const categoriasQuery = useQuery({
     queryKey: ["categorias"],
     queryFn: listarCategoriasApi,
   })
+
   const transacoesQuery = useQuery({
-    queryKey: ["transacoes", "dashboard", contasQuery.data, categoriasQuery.data],
+    queryKey: [
+      "transacoes",
+      "dashboard",
+      contasQuery.data,
+      categoriasQuery.data,
+    ],
     queryFn: () =>
       listarTransacoesApi(categoriasQuery.data ?? [], contasQuery.data ?? []),
     enabled: Boolean(contasQuery.data && categoriasQuery.data),
   })
 
-  const contas = contasQuery.data ?? []
-  const transacoes = transacoesQuery.data ?? []
+  const contas = React.useMemo(() => contasQuery.data ?? [], [contasQuery.data])
+  const transacoes = React.useMemo(
+    () => transacoesQuery.data ?? [],
+    [transacoesQuery.data]
+  )
 
-  const agora = new Date()
-  const mesAtual = agora.getMonth()
+  const agora = React.useMemo(() => new Date(), [])
+  const hoje = React.useMemo(
+    () => new Date(agora.getFullYear(), agora.getMonth(), agora.getDate()),
+    [agora]
+  )
   const anoAtual = agora.getFullYear()
-  const nomeMesAtual = obterNomeMesAtual()
-  const hoje = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate())
+  const mesAtual = agora.getMonth()
+  const inicioMesAtual = React.useMemo(
+    () => new Date(anoAtual, mesAtual, 1),
+    [anoAtual, mesAtual]
+  )
+  const inicioMesAnterior = React.useMemo(
+    () => new Date(anoAtual, mesAtual - 1, 1),
+    [anoAtual, mesAtual]
+  )
+  const diaAtual = Math.min(agora.getDate(), 30)
 
-  const transacoesDoMes = transacoes.filter((item) => {
-    const data = obterDataLocal(item.data)
-    return data.getMonth() === mesAtual && data.getFullYear() === anoAtual
-  })
+  const primeiroNome = nome?.split(" ").filter(Boolean)[0] ?? "de volta"
+  const formatarValor = React.useCallback(
+    (valor: number) => formatarMoeda(valor, moeda),
+    [moeda]
+  )
+  const simboloMoeda = React.useMemo(() => obterSimboloMoeda(moeda), [moeda])
 
-  // gastosPorCategoria calculado a partir das transacoes reais do mes
-  const gastosPorCategoria = React.useMemo(() => {
-    const totalDespesas = transacoesDoMes
-      .filter((item) => item.tipo === "despesa")
-      .reduce((total, item) => total + item.valor, 0)
+  const transacoesOrdenadas = React.useMemo(
+    () =>
+      [...transacoes].sort(
+        (a, b) =>
+          obterDataLocal(b.data).getTime() - obterDataLocal(a.data).getTime()
+      ),
+    [transacoes]
+  )
 
-    const porCategoria = new Map<string, number>()
-    transacoesDoMes
-      .filter((item) => item.tipo === "despesa")
-      .forEach((item) => {
-        const cat = item.categoria || "Sem categoria"
-        porCategoria.set(cat, (porCategoria.get(cat) ?? 0) + item.valor)
-      })
+  const transacoesDoMes = React.useMemo(
+    () =>
+      transacoes.filter((item) => {
+        const data = obterDataLocal(item.data)
+        return data.getFullYear() === anoAtual && data.getMonth() === mesAtual
+      }),
+    [anoAtual, mesAtual, transacoes]
+  )
 
-    return Array.from(porCategoria.entries())
-      .map(([categoria, valor]) => ({
-        categoria,
+  const transacoesMesAnterior = React.useMemo(
+    () =>
+      transacoes.filter((item) => {
+        const data = obterDataLocal(item.data)
+        return (
+          data.getFullYear() === inicioMesAnterior.getFullYear() &&
+          data.getMonth() === inicioMesAnterior.getMonth()
+        )
+      }),
+    [inicioMesAnterior, transacoes]
+  )
+
+  const despesas = transacoesDoMes
+    .filter((item) => item.tipo === "despesa")
+    .reduce((total, item) => total + item.valor, 0)
+
+  const saldoEmConta = contas.reduce(
+    (total, conta) => total + conta.saldoAtual,
+    0
+  )
+  const contasOrdenadas = React.useMemo(
+    () => [...contas].sort((a, b) => b.saldoAtual - a.saldoAtual),
+    [contas]
+  )
+
+  const saldoPorTipoConta = React.useMemo(() => {
+    const mapa = new Map<string, number>()
+
+    contas.forEach((conta) => {
+      mapa.set(conta.tipo, (mapa.get(conta.tipo) ?? 0) + conta.saldoAtual)
+    })
+
+    return Array.from(mapa.entries())
+      .map(([tipo, valor]) => ({
+        tipo,
+        rotulo: nomesTipoConta[tipo] ?? tipo,
         valor,
-        percentual: totalDespesas > 0 ? Math.round((valor / totalDespesas) * 100) : 0,
       }))
       .sort((a, b) => b.valor - a.valor)
-  }, [transacoesDoMes])
+  }, [contas])
 
-  // serieMensal calculada a partir de transacoes reais (agrupadas por mes)
-  const serieMensal = React.useMemo(() => {
-    const agrupado = new Map<string, { mes: string; saldo: number; receitas: number; despesas: number }>()
-    transacoes.forEach((item) => {
-      const [ano, mesNum] = item.data.split("-").map(Number)
-      if (!ano || !mesNum) return
-      const chave = `${ano}-${String(mesNum).padStart(2, "0")}`
-      const rotulo = new Intl.DateTimeFormat("pt-BR", { month: "short" })
-        .format(new Date(ano, mesNum - 1, 1))
-        .replace(".", "")
-      const atual = agrupado.get(chave) ?? { mes: rotulo, saldo: 0, receitas: 0, despesas: 0 }
-      if (item.tipo === "receita") {
-        atual.receitas += item.valor
-        atual.saldo += item.valor
-      } else if (item.tipo === "despesa") {
-        atual.despesas += item.valor
-        atual.saldo -= item.valor
-      }
-      agrupado.set(chave, atual)
-    })
-    return Array.from(agrupado.entries())
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([, v]) => v)
-      .slice(-12)
-  }, [transacoes])
-
-  // saude calculada a partir de dados reais
-  const saude = React.useMemo(() => {
-    const totalReceitas = transacoesDoMes
-      .filter((item) => item.tipo === "receita")
-      .reduce((total, item) => total + item.valor, 0)
-    const totalDespesas = transacoesDoMes
-      .filter((item) => item.tipo === "despesa")
-      .reduce((total, item) => total + item.valor, 0)
-
-    if (totalReceitas === 0 && totalDespesas === 0) {
-      return {
-        pontuacao: 0,
-        nivel: "atencao" as const,
-        resumo: "Nenhum dado financeiro registrado neste mes.",
-      }
-    }
-
-    const taxaPoupanca = totalReceitas > 0
-      ? ((totalReceitas - totalDespesas) / totalReceitas) * 100
-      : -100
-
-    let pontuacao: number
-    let nivel: "excelente" | "boa" | "atencao"
-    let resumo: string
-
-    if (taxaPoupanca >= 20) {
-      pontuacao = Math.min(100, Math.round(60 + taxaPoupanca))
-      nivel = "excelente"
-      resumo = `Excelente controle financeiro. Voce esta poupando ${taxaPoupanca.toFixed(0)}% da receita.`
-    } else if (taxaPoupanca >= 0) {
-      pontuacao = Math.round(40 + taxaPoupanca)
-      nivel = "boa"
-      resumo = `Fluxo positivo no mes. Margem de ${taxaPoupanca.toFixed(0)}% entre receita e despesa.`
-    } else {
-      pontuacao = Math.max(0, Math.round(40 + taxaPoupanca))
-      nivel = "atencao"
-      resumo = `Despesas superam as receitas em ${Math.abs(taxaPoupanca).toFixed(0)}%. Revise os gastos.`
-    }
-
-    return { pontuacao, nivel, resumo }
-  }, [transacoesDoMes])
-
-  // metas e orcamentos: arrays vazios (sem API dedicada ainda)
-  const metas: Array<{ id: string; nome: string; valorAlvo: number; valorAtual: number; prazo: string; contribuicaoMensal: number; conta: string; status: "no-prazo" | "atencao" | "concluida" }> = []
-  const orcamentos: Array<{ id: string; categoria: string; planejado: number; realizado: number; alerta: 50 | 80 | 100 }> = []
-
-  // Calcula faturas de cartao a partir das contas do tipo cartao_credito
-  // e das despesas do mes registradas nelas.
   const cartoes = React.useMemo(() => {
-    const contasCartao = contas.filter((conta) => conta.tipo === "cartao_credito")
+    const contasCartao = contas.filter(
+      (conta) => conta.tipo === "cartao_credito"
+    )
+
     return contasCartao.map((conta) => {
       const faturaAtual = transacoesDoMes
         .filter((item) => item.contaId === conta.id && item.tipo === "despesa")
         .reduce((total, item) => total + item.valor, 0)
+
       return {
         id: conta.id,
         nome: conta.nome,
-        bandeira: conta.instituicao,
-        // saldoAtual no cartao representa o limite disponivel retornado pelo backend.
-        // Como nao temos campo dedicado, usamos o valor absoluto.
+        instituicao: conta.instituicao,
         limite: Math.abs(conta.saldoAtual),
         faturaAtual,
       }
     })
   }, [contas, transacoesDoMes])
 
-  const receitas = transacoesDoMes
-    .filter((item) => item.tipo === "receita")
-    .reduce((total, item) => total + item.valor, 0)
-  const despesas = transacoesDoMes
-    .filter((item) => item.tipo === "despesa")
-    .reduce((total, item) => total + item.valor, 0)
-  const saldo = receitas - despesas
-  const saldoEmConta = contas.reduce((total, conta) => total + conta.saldoAtual, 0)
-  const totalFaturas = cartoes.reduce((total, cartao) => total + cartao.faturaAtual, 0)
-  const maiorCategoria = [...gastosPorCategoria].sort((a, b) => b.valor - a.valor)[0]
-  const contaMaiorSaldo = [...contas].sort((a, b) => b.saldoAtual - a.saldoAtual)[0]
-  const maiorFatura = [...cartoes].sort((a, b) => b.faturaAtual - a.faturaAtual)[0]
-  const parcelasFuturas = transacoes
-    .filter((item) => item.parcelada && obterDataLocal(item.data).getTime() > hoje.getTime())
-    .sort((a, b) => obterDataLocal(a.data).getTime() - obterDataLocal(b.data).getTime())
-  const totalParcelasFuturas = parcelasFuturas.reduce((total, item) => total + item.valor, 0)
-  const quantidadeMesesFuturos = Number(horizonteFuturo)
+  const totalFaturas = cartoes.reduce(
+    (total, cartao) => total + cartao.faturaAtual,
+    0
+  )
 
-  const serieEvolucao = React.useMemo(() => {
-    const baseHistorica = serieMensal.slice(-12)
-    if (baseHistorica.length === 0) {
-      return []
-    }
+  const investimentosNacionais = React.useMemo(
+    () => contas.filter((conta) => conta.tipo === "investimento"),
+    [contas]
+  )
+  const totalInvestimentosNacionais = investimentosNacionais.reduce(
+    (total, conta) => total + conta.saldoAtual,
+    0
+  )
+  const totalInvestimentosInternacionais = 0
 
-    const mesAtualBase = obterInicioMes(new Date(anoAtual, mesAtual, 1))
-    const primeiroMesHistorico = adicionarMes(
-      mesAtualBase,
-      -(baseHistorica.length - 1)
-    )
+  const transacoesParaRevisarBase = React.useMemo(
+    () =>
+      transacoesOrdenadas.filter(
+        (item) =>
+          !item.categoriaId ||
+          !item.categoria ||
+          item.categoria.toLowerCase() === "sem categoria"
+      ),
+    [transacoesOrdenadas]
+  )
 
-    const historico = baseHistorica.map((item, indice) => {
-      const dataMes = adicionarMes(primeiroMesHistorico, indice)
-      return {
-        chave: obterChaveMes(dataMes),
-        dataMes,
-        mes: formatarRotuloMes(dataMes),
-        saldoHistorico:
-          indice === baseHistorica.length - 1 && transacoesQuery.data
-            ? saldoEmConta
-            : item.saldo,
-        saldoProjetado: null as number | null,
-        receitas: item.receitas,
-        despesas: item.despesas,
-        futuro: false,
-      }
-    })
+  const transacoesParaRevisar = React.useMemo(
+    () =>
+      (transacoesParaRevisarBase.length > 0
+        ? transacoesParaRevisarBase
+        : transacoesOrdenadas
+      ).slice(0, 6),
+    [transacoesOrdenadas, transacoesParaRevisarBase]
+  )
 
-    const movimentosFuturos = new Map<
-      string,
-      { receitas: number; despesas: number; liquido: number }
-    >()
+  const gastosPorCategoria = React.useMemo(() => {
+    const mapa = new Map<string, number>()
+    const total = transacoesDoMes
+      .filter((item) => item.tipo === "despesa")
+      .reduce((acc, item) => {
+        const categoria = item.categoria || "Sem categoria"
+        mapa.set(categoria, (mapa.get(categoria) ?? 0) + item.valor)
+        return acc + item.valor
+      }, 0)
 
-    transacoes
-      .filter((item) => obterInicioMes(obterDataLocal(item.data)).getTime() > mesAtualBase.getTime())
-      .forEach((item) => {
-        const dataMes = obterInicioMes(obterDataLocal(item.data))
-        const chaveMes = obterChaveMes(dataMes)
-        const acumulado = movimentosFuturos.get(chaveMes) ?? {
-          receitas: 0,
-          despesas: 0,
-          liquido: 0,
+    return Array.from(mapa.entries())
+      .map(([categoria, valor], indice) => {
+        const config = obterConfigDaCategoria(categoria, indice)
+        return {
+          categoria,
+          valor,
+          percentual: total > 0 ? Math.round((valor / total) * 100) : 0,
+          cor: config.cor,
+          emoji: config.emoji,
         }
+      })
+      .sort((a, b) => b.valor - a.valor)
+  }, [transacoesDoMes])
 
-        const liquido = calcularFluxoLiquido(item.valor, item.tipo)
-        movimentosFuturos.set(chaveMes, {
-          receitas:
-            item.tipo === "receita" ? acumulado.receitas + item.valor : acumulado.receitas,
-          despesas:
-            item.tipo !== "receita" ? acumulado.despesas + item.valor : acumulado.despesas,
-          liquido: acumulado.liquido + liquido,
-        })
+  const categoriasPrincipais = React.useMemo(() => {
+    const atualMap = new Map<string, number>()
+    const anteriorMap = new Map<string, number>()
+
+    transacoesDoMes
+      .filter((item) => item.tipo === "despesa")
+      .forEach((item) => {
+        const categoria = item.categoria || "Sem categoria"
+        atualMap.set(categoria, (atualMap.get(categoria) ?? 0) + item.valor)
       })
 
-    let saldoProjetado = historico.at(-1)?.saldoHistorico ?? saldoEmConta
-    const futuros = Array.from({ length: quantidadeMesesFuturos }, (_, indice) => {
-      const dataMes = adicionarMes(mesAtualBase, indice + 1)
-      const chaveMes = obterChaveMes(dataMes)
-      const movimentoMes = movimentosFuturos.get(chaveMes) ?? {
-        receitas: 0,
-        despesas: 0,
-        liquido: 0,
-      }
-
-      saldoProjetado += movimentoMes.liquido
-
-      return {
-        chave: chaveMes,
-        dataMes,
-        mes: formatarRotuloMes(dataMes),
-        saldoHistorico: null as number | null,
-        saldoProjetado,
-        receitas: movimentoMes.receitas,
-        despesas: movimentoMes.despesas,
-        futuro: true,
-      }
-    })
-
-    if (historico.length > 0) {
-      historico[historico.length - 1] = {
-        ...historico[historico.length - 1],
-        saldoProjetado: historico[historico.length - 1].saldoHistorico,
-      }
-    }
-
-    return [...historico, ...futuros]
-  }, [
-    anoAtual,
-    mesAtual,
-    quantidadeMesesFuturos,
-    saldoEmConta,
-    serieMensal,
-    transacoes,
-    transacoesQuery.data,
-  ])
-
-  const mesesFuturosNoGrafico = serieEvolucao.filter((item) => item.futuro)
-  const ultimoPontoHistorico =
-    [...serieEvolucao].reverse().find((item) => !item.futuro) ?? null
-  const saldoProjetadoFinal =
-    mesesFuturosNoGrafico.at(-1)?.saldoProjetado ?? ultimoPontoHistorico?.saldoHistorico ?? saldoEmConta
-  const melhorMesHistorico =
-    serieEvolucao
-      .filter((item) => !item.futuro)
-      .reduce<(typeof serieEvolucao)[number] | null>(
-        (melhor, atual) =>
-          !melhor || (atual.saldoHistorico ?? 0) > (melhor.saldoHistorico ?? 0)
-            ? atual
-            : melhor,
-        null
-      ) ?? ultimoPontoHistorico
-  const tendenciaProjetada =
-    saldoProjetadoFinal > (ultimoPontoHistorico?.saldoHistorico ?? saldoEmConta)
-      ? "Alta prevista"
-      : saldoProjetadoFinal < (ultimoPontoHistorico?.saldoHistorico ?? saldoEmConta)
-        ? "Pressao futura"
-        : "Estabilidade"
-
-  const parcelasAgrupadasPorMes = React.useMemo(() => {
-    const agrupadas = new Map<string, { mes: string; valor: number; quantidade: number }>()
-    parcelasFuturas.forEach((item) => {
-      const dataMes = obterInicioMes(obterDataLocal(item.data))
-      const chaveMes = obterChaveMes(dataMes)
-      const acumulado = agrupadas.get(chaveMes) ?? {
-        mes: formatarRotuloMes(dataMes),
-        valor: 0,
-        quantidade: 0,
-      }
-
-      agrupadas.set(chaveMes, {
-        mes: formatarRotuloMes(dataMes),
-        valor: acumulado.valor + item.valor,
-        quantidade: acumulado.quantidade + 1,
-      })
-    })
-
-    return Array.from(agrupadas.values()).slice(0, quantidadeMesesFuturos)
-  }, [parcelasFuturas, quantidadeMesesFuturos])
-
-  const movimentosFuturosPorMes = React.useMemo(() => {
-    const base = Array.from({ length: quantidadeMesesFuturos }, (_, indice) => {
-      const dataMes = adicionarMes(obterInicioMes(hoje), indice + 1)
-      return {
-        chave: obterChaveMes(dataMes),
-        dataMes,
-        mes: formatarRotuloMes(dataMes),
-        receitas: 0,
-        despesas: 0,
-        liquido: 0,
-        parcelas: 0,
-        lancamentos: 0,
-        categorias: new Map<string, number>(),
-      }
-    })
-
-    const mapa = new Map(base.map((item) => [item.chave, item]))
-
-    transacoes
-      .filter((item) => obterInicioMes(obterDataLocal(item.data)).getTime() > obterInicioMes(hoje).getTime())
+    transacoesMesAnterior
+      .filter((item) => item.tipo === "despesa")
       .forEach((item) => {
-        const dataMes = obterInicioMes(obterDataLocal(item.data))
-        const chaveMes = obterChaveMes(dataMes)
-        const alvo = mapa.get(chaveMes)
-
-        if (!alvo) {
-          return
-        }
-
-        alvo.lancamentos += 1
-        alvo.liquido += calcularFluxoLiquido(item.valor, item.tipo)
-        if (item.tipo === "receita") {
-          alvo.receitas += item.valor
-        } else {
-          alvo.despesas += item.valor
-        }
-        if (item.parcelada) {
-          alvo.parcelas += 1
-        }
-
-        const chaveCategoria = item.categoria || "Sem categoria"
-        alvo.categorias.set(
-          chaveCategoria,
-          (alvo.categorias.get(chaveCategoria) ?? 0) + item.valor
+        const categoria = item.categoria || "Sem categoria"
+        anteriorMap.set(
+          categoria,
+          (anteriorMap.get(categoria) ?? 0) + item.valor
         )
       })
 
-    return base.map((item) => {
-      const maiorCategoria =
-        Array.from(item.categorias.entries()).sort((a, b) => b[1] - a[1])[0] ?? null
+    const maiorValorAtual = Math.max(...Array.from(atualMap.values()), 0)
+
+    return Array.from(atualMap.entries())
+      .map(([categoria, valor], indice) => {
+        const anterior = anteriorMap.get(categoria) ?? 0
+        const variacao =
+          anterior > 0 ? ((valor - anterior) / anterior) * 100 : null
+        const config = obterConfigDaCategoria(categoria, indice)
+
+        return {
+          categoria,
+          valor,
+          anterior,
+          variacao,
+          barra: maiorValorAtual > 0 ? (valor / maiorValorAtual) * 100 : 0,
+          cor: config.cor,
+          emoji: config.emoji,
+        }
+      })
+      .sort((a, b) => b.valor - a.valor)
+      .slice(0, 10)
+  }, [transacoesDoMes, transacoesMesAnterior])
+
+  const gruposDisponiveis = React.useMemo(() => {
+    const grupos = new Set<string>()
+
+    transacoes
+      .filter((item) => item.tipo === "despesa")
+      .forEach((item) => {
+        grupos.add(item.categoriaGrupo || item.categoria || "Sem grupo")
+      })
+
+    return Array.from(grupos)
+  }, [transacoes])
+
+  const grupoEfetivo =
+    grupoSelecionado && gruposDisponiveis.includes(grupoSelecionado)
+      ? grupoSelecionado
+      : (gruposDisponiveis[0] ?? "")
+
+  const serieGrupoSelecionado = React.useMemo(() => {
+    if (!grupoEfetivo) {
+      return []
+    }
+
+    const inicio = adicionarMes(obterInicioMes(hoje), -5)
+
+    return Array.from({ length: 6 }, (_, indice) => {
+      const dataMes = adicionarMes(inicio, indice)
+      const inicioMes = obterInicioMes(dataMes)
+      const total = transacoes
+        .filter((item) => {
+          const data = obterDataLocal(item.data)
+          return (
+            item.tipo === "despesa" &&
+            (item.categoriaGrupo || item.categoria || "Sem grupo") ===
+              grupoEfetivo &&
+            data.getFullYear() === inicioMes.getFullYear() &&
+            data.getMonth() === inicioMes.getMonth()
+          )
+        })
+        .reduce((acc, item) => acc + item.valor, 0)
 
       return {
-        mes: item.mes,
-        receitas: item.receitas,
-        despesas: item.despesas,
-        liquido: item.liquido,
-        parcelas: item.parcelas,
-        lancamentos: item.lancamentos,
-        maiorCategoria: maiorCategoria?.[0] ?? "Sem compromisso",
-        valorMaiorCategoria: maiorCategoria?.[1] ?? 0,
+        mes: formatarRotuloMes(dataMes),
+        valor: total,
       }
     })
-  }, [hoje, quantidadeMesesFuturos, transacoes])
+  }, [grupoEfetivo, hoje, transacoes])
 
-  const mesMaiorPressaoFutura =
-    movimentosFuturosPorMes.reduce<(typeof movimentosFuturosPorMes)[number] | null>(
-      (maior, atual) => (!maior || atual.despesas > maior.despesas ? atual : maior),
-      null
-    ) ?? null
+  const categoriasStack = React.useMemo(() => {
+    const inicio = adicionarMes(obterInicioMes(hoje), -5)
+    const mapaCategorias = new Map<string, number>()
 
-  const proximoMesProjetado = movimentosFuturosPorMes[0] ?? null
+    transacoes
+      .filter((item) => item.tipo === "despesa")
+      .forEach((item) => {
+        const data = obterDataLocal(item.data)
+        if (data.getTime() < inicio.getTime()) {
+          return
+        }
 
-  const insightsProjecao = React.useMemo(() => {
-    const lista: Array<{
-      id: string
-      nivel: "positivo" | "atencao" | "critico"
-      titulo: string
-      descricao: string
-    }> = []
-
-    if (proximoMesProjetado && proximoMesProjetado.despesas > 0) {
-      const diferenca = proximoMesProjetado.despesas - despesas
-      lista.push({
-        id: "proximo-mes",
-        nivel: diferenca > 0 ? "atencao" : "positivo",
-        titulo:
-          diferenca > 0
-            ? "Proximo mes mais carregado"
-            : "Proximo mes sob controle",
-        descricao:
-          diferenca > 0
-            ? `O proximo mes projeta ${formatarMoeda(proximoMesProjetado.despesas)}, ${formatarMoeda(
-                Math.abs(diferenca)
-              )} acima das despesas do mes atual.`
-            : `O proximo mes projeta ${formatarMoeda(proximoMesProjetado.despesas)}, abaixo do gasto atual em ${formatarMoeda(
-                Math.abs(diferenca)
-              )}.`,
+        const categoria = item.categoria || "Sem categoria"
+        mapaCategorias.set(
+          categoria,
+          (mapaCategorias.get(categoria) ?? 0) + item.valor
+        )
       })
-    }
 
-    if (mesMaiorPressaoFutura && mesMaiorPressaoFutura.despesas > 0) {
-      lista.push({
-        id: "mes-pressao",
-        nivel: mesMaiorPressaoFutura.despesas > despesas ? "critico" : "atencao",
-        titulo: `Maior pressao em ${mesMaiorPressaoFutura.mes}`,
-        descricao: `${mesMaiorPressaoFutura.mes} concentra ${formatarMoeda(
-          mesMaiorPressaoFutura.despesas
-        )} em saidas, com destaque para ${mesMaiorPressaoFutura.maiorCategoria}.`,
+    return Array.from(mapaCategorias.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8)
+      .map(([categoria]) => categoria)
+  }, [hoje, transacoes])
+
+  const despesasPorGrupoMensal = React.useMemo(() => {
+    const inicio = adicionarMes(obterInicioMes(hoje), -5)
+
+    return Array.from({ length: 6 }, (_, indice) => {
+      const dataMes = adicionarMes(inicio, indice)
+      const itemBase: Record<string, string | number> = {
+        mes: formatarRotuloMes(dataMes),
+      }
+
+      categoriasStack.forEach((categoria) => {
+        itemBase[categoria] = 0
       })
-    }
 
-    if (saldoProjetadoFinal < (ultimoPontoHistorico?.saldoHistorico ?? saldoEmConta)) {
-      lista.push({
-        id: "queda-saldo",
-        nivel: "critico",
-        titulo: "Saldo projetado em queda",
-        descricao: `No horizonte selecionado, o saldo projetado cai para ${formatarMoeda(
-          saldoProjetadoFinal
-        )}. Vale revisar parcelas e compromissos dos proximos meses.`,
-      })
-    }
+      transacoes
+        .filter((transacao) => transacao.tipo === "despesa")
+        .forEach((transacao) => {
+          const data = obterDataLocal(transacao.data)
+          if (
+            data.getFullYear() !== dataMes.getFullYear() ||
+            data.getMonth() !== dataMes.getMonth()
+          ) {
+            return
+          }
 
-    const mesSemReceita = movimentosFuturosPorMes.find(
-      (item) => item.receitas === 0 && item.despesas > 0
-    )
-    if (mesSemReceita) {
-      lista.push({
-        id: "sem-receita",
-        nivel: "atencao",
-        titulo: `${mesSemReceita.mes} sem receita prevista`,
-        descricao: `Ha ${formatarMoeda(
-          mesSemReceita.despesas
-        )} em gastos previstos sem entrada mapeada no mesmo mes.`,
-      })
-    }
+          const categoria = transacao.categoria || "Sem categoria"
+          if (!categoriasStack.includes(categoria)) {
+            return
+          }
 
-    if (lista.length === 0) {
-      return [
-        {
-          id: "equilibrio",
-          nivel: "positivo" as const,
-          titulo: "Cenario futuro equilibrado",
-          descricao:
-            "Os proximos meses nao mostram concentracao forte de gastos nem pressao relevante sobre o saldo projetado.",
-        },
-      ]
-    }
+          itemBase[categoria] =
+            Number(itemBase[categoria] ?? 0) + transacao.valor
+        })
 
-    return lista.slice(0, 4)
-  }, [
-    despesas,
-    mesMaiorPressaoFutura,
-    movimentosFuturosPorMes,
-    proximoMesProjetado,
-    saldoEmConta,
-    saldoProjetadoFinal,
-    ultimoPontoHistorico?.saldoHistorico,
-  ])
+      return itemBase
+    })
+  }, [categoriasStack, hoje, transacoes])
 
+  const comparacaoAcumulada = React.useMemo(() => {
+    return construirComparacaoAcumulada({
+      diaAtual,
+      modoComparacao,
+      transacoesDoMes,
+      transacoesMesAnterior,
+    })
+  }, [diaAtual, modoComparacao, transacoesDoMes, transacoesMesAnterior])
 
+  const valorAtualComparacao =
+    [...comparacaoAcumulada].reverse().find((item) => item.atual !== null)
+      ?.atual ?? 0
+  const valorAnteriorComparacao =
+    comparacaoAcumulada[diaAtual - 1]?.anterior ?? 0
+  const variacaoComparacao =
+    valorAnteriorComparacao > 0
+      ? ((valorAtualComparacao - valorAnteriorComparacao) /
+          valorAnteriorComparacao) *
+        100
+      : null
+
+  const comparacaoFavoravel =
+    modoComparacao === "despesa"
+      ? valorAtualComparacao <= valorAnteriorComparacao
+      : valorAtualComparacao >= valorAnteriorComparacao
+
+  const diferencaComparacao = Math.abs(
+    valorAnteriorComparacao - valorAtualComparacao
+  )
+  const tituloComparacao =
+    modoComparacao === "despesa"
+      ? "Comparacao Gastos Acumulados 30 dias"
+      : "Comparacao Receitas Acumuladas 30 dias"
 
   React.useEffect(() => {
     if (typeof window === "undefined") {
@@ -749,993 +951,915 @@ export function PaginaDashboard() {
     }
 
     window.localStorage.setItem(
-      CHAVE_LOCAL_STORAGE_DASHBOARD,
-      JSON.stringify(configuracaoWidgets)
+      CHAVE_VISIBILIDADE_DASHBOARD,
+      JSON.stringify(configuracaoSecoes)
     )
-  }, [configuracaoWidgets])
+  }, [configuracaoSecoes])
 
-  const atualizarWidget = (
-    widgetId: WidgetId,
-    atualizador: (atual: ConfiguracaoWidget) => ConfiguracaoWidget
-  ) => {
-    setConfiguracaoWidgets((atual) =>
-      atual.map((item) => (item.id === widgetId ? atualizador(item) : item))
-    )
-  }
+  const secoesHeroVisiveis = heroSections.filter((id) => configuracaoSecoes[id])
+  const secoesDetalheVisiveis = detailSections.filter(
+    (id) => configuracaoSecoes[id]
+  )
+  const totalWidgetsAtivos = secoesConfiguraveis.filter(
+    ({ id }) => configuracaoSecoes[id]
+  ).length
 
-  const moverWidget = (widgetId: WidgetId, direcao: "CIMA" | "BAIXO") => {
-    setConfiguracaoWidgets((atual) => {
-      const indiceAtual = atual.findIndex((item) => item.id === widgetId)
-      if (indiceAtual < 0) {
-        return atual
-      }
-
-      const novoIndice = direcao === "CIMA" ? indiceAtual - 1 : indiceAtual + 1
-      if (novoIndice < 0 || novoIndice >= atual.length) {
-        return atual
-      }
-
-      const copia = [...atual]
-      const [item] = copia.splice(indiceAtual, 1)
-      copia.splice(novoIndice, 0, item)
-      return copia
-    })
-  }
-
-  const reordenarWidgetPorDrag = (origemId: WidgetId, destinoId: WidgetId) => {
-    if (origemId === destinoId) {
-      return
-    }
-
-    setConfiguracaoWidgets((atual) => {
-      const origemIndice = atual.findIndex((item) => item.id === origemId)
-      const destinoIndice = atual.findIndex((item) => item.id === destinoId)
-
-      if (origemIndice < 0 || destinoIndice < 0) {
-        return atual
-      }
-
-      const copia = [...atual]
-      const [item] = copia.splice(origemIndice, 1)
-      copia.splice(destinoIndice, 0, item)
-      return copia
-    })
-  }
-
-  const iniciarDragWidget = (
-    event: React.DragEvent<HTMLButtonElement>,
-    widgetId: WidgetId
-  ) => {
-    setWidgetArrastandoId(widgetId)
-    setWidgetAlvoId(widgetId)
-    event.dataTransfer.effectAllowed = "move"
-    event.dataTransfer.setData("text/plain", widgetId)
-  }
-
-  const arrastarSobreWidget = (
-    event: React.DragEvent<HTMLDivElement>,
-    widgetId: WidgetId
-  ) => {
-    if (!customizacaoAberta || !widgetArrastandoId) {
-      return
-    }
-
-    event.preventDefault()
-    event.dataTransfer.dropEffect = "move"
-
-    if (widgetAlvoId !== widgetId) {
-      setWidgetAlvoId(widgetId)
-    }
-  }
-
-  const soltarWidget = (event: React.DragEvent<HTMLDivElement>, widgetId: WidgetId) => {
-    if (!customizacaoAberta || !widgetArrastandoId) {
-      return
-    }
-
-    event.preventDefault()
-    reordenarWidgetPorDrag(widgetArrastandoId, widgetId)
-    setWidgetArrastandoId(null)
-    setWidgetAlvoId(null)
-  }
-
-  const finalizarDragWidget = () => {
-    setWidgetArrastandoId(null)
-    setWidgetAlvoId(null)
-  }
-
-  const definicoesWidgets: Record<WidgetId, DefinicaoWidget> = {
-    "saldo-contas": {
-      id: "saldo-contas",
-      titulo: "Saldo em contas",
-      descricao: "Posicao consolidada nas contas conectadas",
-      categoria: "GERAL",
-      tamanhosDisponiveis: ["P", "M", "G"],
-      render: () => (
-        <CardMetrica
-          titulo="Saldo em contas"
-          valor={formatarMoeda(saldoEmConta)}
-          apoio={`${contas.length} contas ativas com saldo consolidado`}
-          tendencia={formatarPercentual(8.4)}
-          icone={<IconWallet className="size-5" />}
-          itens={[
-            {
-              rotulo: "Maior saldo",
-              valor: contaMaiorSaldo
-                ? formatarMoeda(contaMaiorSaldo.saldoAtual)
-                : "R$ 0,00",
-            },
-            {
-              rotulo: "Instituicoes",
-              valor: `${new Set(contas.map((conta) => conta.instituicao)).size}`,
-            },
-          ]}
-        />
-      ),
-    },
-    "faturas-cartao": {
-      id: "faturas-cartao",
-      titulo: "Faturas de cartao",
-      descricao: "Limite e valor comprometido nos cartoes",
-      categoria: "GERAL",
-      tamanhosDisponiveis: ["P", "M", "G"],
-      render: () => (
-        <CardMetrica
-          titulo="Faturas de cartao"
-          valor={formatarMoeda(totalFaturas)}
-          apoio={
-            cartoes.length > 0
-              ? `${cartoes.length} ${cartoes.length === 1 ? "cartao monitorado" : "cartoes monitorados"} neste ciclo`
-              : "Nenhum cartao de credito cadastrado"
-          }
-          tendencia={`${cartoes.filter((cartao) => cartao.faturaAtual > 0).length} com gastos no mes`}
-          icone={<IconCreditCard className="size-5" />}
-          itens={[
-            {
-              rotulo: "Maior fatura",
-              valor: maiorFatura ? formatarMoeda(maiorFatura.faturaAtual) : "R$ 0,00",
-            },
-            {
-              rotulo: "Cartao com mais gastos",
-              valor: maiorFatura ? maiorFatura.nome : "-",
-            },
-          ]}
-        />
-      ),
-    },
-    "despesas-mes": {
-      id: "despesas-mes",
-      titulo: "Despesas do mes",
-      descricao: "Saidas registradas no periodo corrente",
-      categoria: "MOVIMENTO",
-      tamanhosDisponiveis: ["P", "M", "G"],
-      render: () => (
-        <CardMetrica
-          titulo="Despesas do mes"
-          valor={formatarMoeda(despesas)}
-          apoio={`Saidas confirmadas em ${nomeMesAtual}`}
-          tendencia={formatarPercentual(-4.2)}
-          icone={<IconArrowDownRight className="size-5" />}
-          itens={[
-            { rotulo: "Receitas do mes", valor: formatarMoeda(receitas) },
-            { rotulo: "Saldo liquido", valor: formatarMoeda(saldo) },
-          ]}
-        />
-      ),
-    },
-    "parcelas-futuras": {
-      id: "parcelas-futuras",
-      titulo: "Parcelas futuras",
-      descricao: "Compromissos parcelados que ainda vao entrar",
-      categoria: "MOVIMENTO",
-      tamanhosDisponiveis: ["M", "G", "XL"],
-      render: () => (
-        <CardWidget
-          titulo="Parcelas futuras"
-          descricao="Visibilidade das proximas parcelas previstas para os meses seguintes."
-          acoes={
-            <div className="flex items-center gap-2">
-              <Badge variant="outline">{parcelasFuturas.length} lancamentos</Badge>
-              <Badge variant="secondary">{horizonteFuturo} meses</Badge>
-            </div>
-          }
-        >
-          <div className="mb-4 grid gap-3 md:grid-cols-2">
-            <div className="border border-border/60 bg-muted/20 p-3">
-              <p className="text-xs text-muted-foreground">Total futuro</p>
-              <p className="mt-1 text-lg font-semibold">
-                {formatarMoeda(totalParcelasFuturas)}
-              </p>
-            </div>
-            <div className="border border-border/60 bg-muted/20 p-3">
-              <p className="text-xs text-muted-foreground">Proxima parcela</p>
-              <p className="mt-1 text-lg font-semibold">
-                {parcelasFuturas[0] ? formatarData(parcelasFuturas[0].data) : "-"}
-              </p>
-            </div>
+  const cardsHero: Record<SectionId, React.ReactNode> = {
+    saldo: (
+      <HeroMetricCard titulo="Saldo em Conta">
+        <div className="space-y-4">
+          <div>
+            <p className="text-2xl font-semibold tracking-tight text-foreground">
+              {formatarValor(saldoEmConta)}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {contas.length} contas • Atualizado agora
+            </p>
           </div>
 
-          {parcelasAgrupadasPorMes.length > 0 ? (
-            <div className="mb-4 grid gap-3 md:grid-cols-3">
-              {parcelasAgrupadasPorMes.map((item) => (
-                <div key={item.mes} className="border border-border/60 bg-background p-3">
-                  <p className="text-xs text-muted-foreground">{item.mes}</p>
-                  <p className="mt-1 text-base font-semibold">{formatarMoeda(item.valor)}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {item.quantidade} parcela(s)
-                  </p>
-                </div>
-              ))}
-            </div>
-          ) : null}
-
-          {parcelasFuturas.length === 0 ? (
-            <div className="border border-border/60 bg-muted/10 p-4 text-sm text-muted-foreground">
-              Nenhuma parcela futura identificada para o perfil atual.
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {parcelasFuturas.slice(0, 6).map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between gap-3 border border-border/60 px-4 py-3"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{item.descricao}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {item.parcelaNumero}/{item.parcelaTotal} • {formatarData(item.data)} •{" "}
-                      {item.conta}
-                    </p>
-                  </div>
-                  <span className="text-sm font-semibold">
-                    {formatarMoeda(item.valor)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardWidget>
-      ),
-    },
-    "gastos-futuros": {
-      id: "gastos-futuros",
-      titulo: "Gastos futuros por mes",
-      descricao: "Saidas e entradas previstas no horizonte selecionado",
-      categoria: "MOVIMENTO",
-      tamanhosDisponiveis: ["G", "XL"],
-      render: (tamanho) => (
-        <CardWidget
-          titulo="Gastos futuros por mes"
-          descricao="Comparacao entre despesas e receitas ja previstas para os proximos meses."
-          acoes={
-            <Select
-              value={horizonteFuturo}
-              onValueChange={(valor) => setHorizonteFuturo(valor as HorizonteFuturo)}
-            >
-              <SelectTrigger className="h-8 w-[124px]">
-                <SelectValue placeholder="Horizonte" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="3">+3 meses</SelectItem>
-                <SelectItem value="6">+6 meses</SelectItem>
-                <SelectItem value="12">+12 meses</SelectItem>
-              </SelectContent>
-            </Select>
-          }
-        >
-          <div className="mb-4 grid gap-3 md:grid-cols-3">
-            <div className="border border-border/60 bg-muted/20 p-3">
-              <p className="text-xs text-muted-foreground">Mes mais pressionado</p>
-              <p className="mt-1 text-lg font-semibold">
-                {mesMaiorPressaoFutura?.mes ?? "-"}
-              </p>
-            </div>
-            <div className="border border-border/60 bg-muted/20 p-3">
-              <p className="text-xs text-muted-foreground">Maior gasto previsto</p>
-              <p className="mt-1 text-lg font-semibold">
-                {formatarMoeda(mesMaiorPressaoFutura?.despesas ?? 0)}
-              </p>
-            </div>
-            <div className="border border-border/60 bg-muted/20 p-3">
-              <p className="text-xs text-muted-foreground">Top categoria futura</p>
-              <p className="mt-1 text-lg font-semibold">
-                {mesMaiorPressaoFutura?.maiorCategoria ?? "Sem dados"}
-              </p>
-            </div>
-          </div>
-          <div className={alturaGraficoLinha(tamanho)}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={movimentosFuturosPorMes} margin={{ top: 8, right: 12, bottom: 8, left: 0 }}>
-                <CartesianGrid vertical={false} strokeDasharray="3 3" className="stroke-border/60" />
-                <XAxis dataKey="mes" tickLine={false} axisLine={false} />
-                <YAxis tickLine={false} axisLine={false} />
-                <Tooltip />
-                <Legend />
-                <Bar dataKey="despesas" name="Despesas" fill="var(--color-chart-3)" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="receitas" name="Receitas" fill="var(--color-chart-2)" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </CardWidget>
-      ),
-    },
-    "compromissos-futuros": {
-      id: "compromissos-futuros",
-      titulo: "Compromissos futuros",
-      descricao: "Meses com concentracao de parcelas e saidas previstas",
-      categoria: "MOVIMENTO",
-      tamanhosDisponiveis: ["M", "G", "XL"],
-      render: () => (
-        <CardWidget
-          titulo="Compromissos futuros"
-          descricao="Resumo rapido dos meses mais carregados no seu horizonte."
-          acoes={<Badge variant="outline">{horizonteFuturo} meses</Badge>}
-        >
-          <div className="space-y-3">
-            {movimentosFuturosPorMes.map((item) => (
-              <div key={item.mes} className="border border-border/60 p-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-medium">{item.mes}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {item.lancamentos} lancamento(s) • {item.parcelas} parcela(s)
-                    </p>
-                  </div>
-                  <span className="text-sm font-semibold">
-                    {formatarMoeda(item.despesas)}
-                  </span>
-                </div>
-                <div className="mt-3 grid gap-2 md:grid-cols-2">
-                  <div className="border border-border/60 bg-background px-3 py-2">
-                    <p className="text-[11px] text-muted-foreground uppercase">Maior categoria</p>
-                    <p className="mt-1 text-sm font-medium">{item.maiorCategoria}</p>
-                  </div>
-                  <div className="border border-border/60 bg-background px-3 py-2">
-                    <p className="text-[11px] text-muted-foreground uppercase">Liquido do mes</p>
-                    <p className="mt-1 text-sm font-medium">{formatarMoeda(item.liquido)}</p>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </CardWidget>
-      ),
-    },
-    "saude-financeira": {
-      id: "saude-financeira",
-      titulo: "Saude financeira",
-      descricao: "Leitura geral do equilibrio do periodo",
-      categoria: "ANALISE",
-      tamanhosDisponiveis: ["P", "M", "G"],
-      render: () => (
-        <CardMetrica
-          titulo="Saude financeira"
-          valor={`${saude.pontuacao}/100`}
-          apoio={saude.resumo}
-          tendencia={saude.nivel}
-          icone={<IconPigMoney className="size-5" />}
-          itens={[
-            {
-              rotulo: "Categoria dominante",
-              valor: maiorCategoria?.categoria ?? "Sem dados",
-            },
-            {
-              rotulo: "Gasto dominante",
-              valor: maiorCategoria ? formatarMoeda(maiorCategoria.valor) : "R$ 0,00",
-            },
-          ]}
-        />
-      ),
-    },
-    "insights-projecao": {
-      id: "insights-projecao",
-      titulo: "Insights futuros",
-      descricao: "Leituras acionaveis a partir dos proximos meses",
-      categoria: "ANALISE",
-      tamanhosDisponiveis: ["M", "G", "XL"],
-      render: () => (
-        <CardWidget
-          titulo="Insights futuros"
-          descricao="Alertas e oportunidades com base no saldo projetado e nos compromissos futuros."
-          acoes={<Badge variant="secondary">{insightsProjecao.length} insights</Badge>}
-        >
-          <div className="space-y-3">
-            {insightsProjecao.map((insight) => (
-              <div key={insight.id} className="border border-border/60 p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3">
-                    <div className="border border-border/70 bg-muted/20 p-2 text-muted-foreground">
-                      {insight.nivel === "critico" ? (
-                        <IconAlertTriangle className="size-4" />
-                      ) : insight.nivel === "atencao" ? (
-                        <IconTrendingDown className="size-4" />
-                      ) : (
-                        <IconBulb className="size-4" />
-                      )}
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold">{insight.titulo}</p>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        {insight.descricao}
-                      </p>
-                    </div>
-                  </div>
-                  <Badge
-                    variant={
-                      insight.nivel === "critico"
-                        ? "destructive"
-                        : insight.nivel === "atencao"
-                          ? "outline"
-                          : "secondary"
-                    }
-                  >
-                    {insight.nivel}
-                  </Badge>
-                </div>
-              </div>
-            ))}
-          </div>
-        </CardWidget>
-      ),
-    },
-    "evolucao-saldo": {
-      id: "evolucao-saldo",
-      titulo: "Evolucao do saldo",
-      descricao: "Ultimos 12 meses com leitura de tendencia",
-      categoria: "ANALISE",
-      tamanhosDisponiveis: ["G", "XL"],
-      render: (tamanho) => (
-        <CardWidget
-          titulo="Evolucao do saldo"
-          descricao="Historico recente com projecao futura baseada nos lancamentos ja previstos."
-          acoes={
-            <div className="flex items-center gap-2">
-              <Badge variant="secondary">12 + {horizonteFuturo} meses</Badge>
-              <Select
-                value={horizonteFuturo}
-                onValueChange={(valor) => setHorizonteFuturo(valor as HorizonteFuturo)}
-              >
-                <SelectTrigger className="h-8 w-[124px]">
-                  <SelectValue placeholder="Horizonte" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="3">+3 meses</SelectItem>
-                  <SelectItem value="6">+6 meses</SelectItem>
-                  <SelectItem value="12">+12 meses</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          }
-        >
-          <div className="mb-4 grid gap-3 md:grid-cols-3">
-            <div className="border border-border/60 bg-muted/20 p-3">
-              <p className="text-xs text-muted-foreground">Saldo atual</p>
-              <p className="mt-1 text-lg font-semibold">
-                {formatarMoeda(ultimoPontoHistorico?.saldoHistorico ?? saldoEmConta)}
-              </p>
-            </div>
-            <div className="border border-border/60 bg-muted/20 p-3">
-              <p className="text-xs text-muted-foreground">Melhor mes</p>
-              <p className="mt-1 text-lg font-semibold">
-                {melhorMesHistorico?.mes ?? "-"}
-              </p>
-            </div>
-            <div className="border border-border/60 bg-muted/20 p-3">
-              <p className="text-xs text-muted-foreground">Tendencia</p>
-              <p className="mt-1 text-lg font-semibold">{tendenciaProjetada}</p>
-            </div>
-          </div>
-          <div className="mb-4 grid gap-3 md:grid-cols-2">
-            <div className="border border-border/60 bg-background p-3">
-              <p className="text-xs text-muted-foreground">Saldo projetado final</p>
-              <p className="mt-1 text-lg font-semibold">{formatarMoeda(saldoProjetadoFinal)}</p>
-            </div>
-            <div className="border border-border/60 bg-background p-3">
-              <p className="text-xs text-muted-foreground">Compromissos futuros mapeados</p>
-              <p className="mt-1 text-lg font-semibold">{mesesFuturosNoGrafico.length} meses</p>
-            </div>
-          </div>
-          <div className={alturaGraficoLinha(tamanho)}>
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={serieEvolucao} margin={{ top: 8, right: 12, bottom: 8, left: 0 }}>
-                <CartesianGrid vertical={false} strokeDasharray="3 3" className="stroke-border/60" />
-                <XAxis dataKey="mes" tickLine={false} axisLine={false} />
-                <YAxis tickLine={false} axisLine={false} />
-                <Tooltip />
-                {mesesFuturosNoGrafico.length > 0 ? (
-                  <ReferenceArea
-                    x1={mesesFuturosNoGrafico[0]?.mes}
-                    x2={mesesFuturosNoGrafico.at(-1)?.mes}
-                    fill="var(--color-primary)"
-                    fillOpacity={0.05}
-                    strokeOpacity={0}
-                  />
-                ) : null}
-                <Line
-                  dataKey="saldoHistorico"
-                  stroke="var(--color-primary)"
-                  strokeWidth={3}
-                  dot={false}
-                  connectNulls
-                  name="Historico"
-                />
-                <Line
-                  dataKey="saldoProjetado"
-                  stroke="var(--color-chart-2)"
-                  strokeWidth={2.5}
-                  strokeDasharray="6 6"
-                  dot={false}
-                  connectNulls
-                  name="Projecao"
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        </CardWidget>
-      ),
-    },
-    "distribuicao-gastos": {
-      id: "distribuicao-gastos",
-      titulo: "Distribuicao de gastos",
-      descricao: "Composicao do gasto por categoria",
-      categoria: "ANALISE",
-      tamanhosDisponiveis: ["M", "G", "XL"],
-      render: (tamanho) => (
-        <CardWidget
-          titulo="Distribuicao de gastos"
-          descricao="Quais categorias mais pesam no seu mes agora."
-          acoes={<Badge variant="outline">{gastosPorCategoria.length} categorias</Badge>}
-        >
-          <div
-            className={cn(
-              "grid gap-5",
-              tamanho === "XL" ? "xl:grid-cols-[0.9fr_1.1fr]" : "xl:grid-cols-1"
-            )}
-          >
-            <div className={alturaGraficoRosca(tamanho)}>
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart margin={{ top: 8, right: 8, bottom: 8, left: 8 }}>
-                  <Pie
-                    data={gastosPorCategoria}
-                    dataKey="valor"
-                    nameKey="categoria"
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={54}
-                    outerRadius={70}
-                    paddingAngle={3}
-                  >
-                    {gastosPorCategoria.map((item, indice) => (
-                      <Cell
-                        key={item.categoria}
-                        fill={cores[indice % cores.length]}
-                      />
-                    ))}
-                  </Pie>
-                  <Tooltip />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-
-            <div className="space-y-3">
-              {gastosPorCategoria.slice(0, 5).map((item, indice) => (
-                <div key={item.categoria} className="border border-border/60 p-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="size-2.5 rounded-md"
-                        style={{ backgroundColor: cores[indice % cores.length] }}
-                      />
-                      <p className="text-sm font-medium">{item.categoria}</p>
-                    </div>
-                    <span className="text-sm font-semibold">
-                      {formatarMoeda(item.valor)}
-                    </span>
-                  </div>
-                  <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
-                    <span>{item.percentual}% do total</span>
-                    <span>{indice === 0 ? "Principal foco" : "Acompanhar"}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </CardWidget>
-      ),
-    },
-    "transacoes-recentes": {
-      id: "transacoes-recentes",
-      titulo: "Transacoes recentes",
-      descricao: "Ultimos lancamentos processados",
-      categoria: "MOVIMENTO",
-      tamanhosDisponiveis: ["M", "G", "XL"],
-      render: () => (
-        <CardWidget
-          titulo="Transacoes recentes"
-          descricao="Movimentacoes mais novas entrando no painel."
-          acoes={<Badge variant="secondary">{transacoes.slice(0, 5).length} itens</Badge>}
-        >
-          <div className="space-y-3">
-            {transacoes.slice(0, 5).map((item) => (
+          <div className="space-y-3 border-t border-border/40 pt-3">
+            {contasOrdenadas.slice(0, 2).map((conta) => (
               <div
-                key={item.id}
-                className="flex items-center justify-between border border-border/70 px-4 py-3"
+                key={conta.id}
+                className="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted/40"
               >
-                <div className="flex items-center gap-3">
-                  <LogoBanco instituicao={item.contaInstituicao} tamanho="sm" />
-                  <div>
-                    <p className="text-sm font-medium">{item.descricao}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {item.categoria} • {formatarData(item.data)} • {item.conta}
-                    </p>
-                  </div>
+                <div className="flex min-w-0 items-center gap-3">
+                  <LogoBanco instituicao={conta.instituicao} tamanho="sm" />
+                  <span className="truncate text-sm text-foreground/85">
+                    {conta.instituicao}
+                  </span>
                 </div>
-                <span
-                  className={
-                    item.tipo === "receita"
-                      ? "text-sm font-semibold text-emerald-600 dark:text-emerald-400"
-                      : "text-sm font-semibold"
-                  }
-                >
-                  {item.tipo === "receita" ? "+" : "-"}
-                  {formatarMoeda(item.valor)}
+                <span className="text-sm font-semibold text-foreground tabular-nums">
+                  {formatarValor(conta.saldoAtual)}
                 </span>
               </div>
             ))}
           </div>
-        </CardWidget>
-      ),
-    },
-    "metas-andamento": {
-      id: "metas-andamento",
-      titulo: "Metas em andamento",
-      descricao: "Progresso das prioridades financeiras",
-      categoria: "PLANEJAMENTO",
-      tamanhosDisponiveis: ["M", "G", "XL"],
-      render: () => (
-        <CardWidget
-          titulo="Metas em andamento"
-          descricao="Acompanhe o ritmo das suas principais metas."
-          acoes={<Badge variant="outline">{metas.length} metas</Badge>}
-        >
-          <div className="space-y-4">
-            {metas.map((meta) => {
-              const progresso = (meta.valorAtual / meta.valorAlvo) * 100
+
+          <div className="space-y-1.5 border-t border-border/40 pt-3">
+            {saldoPorTipoConta.slice(0, 2).map((item) => (
+              <div
+                key={item.tipo}
+                className="flex items-center justify-between px-2 py-1 text-xs"
+              >
+                <span className="text-muted-foreground">{item.rotulo}</span>
+                <span className="font-medium text-muted-foreground tabular-nums">
+                  {formatarValor(item.valor)}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div className="border-t border-border/40 pt-2">
+            <div className="flex items-center justify-between px-2 py-1">
+              <span className="text-sm font-semibold text-foreground">
+                Total
+              </span>
+              <span className="text-sm font-semibold text-foreground tabular-nums">
+                {formatarValor(saldoEmConta)}
+              </span>
+            </div>
+          </div>
+        </div>
+      </HeroMetricCard>
+    ),
+    faturas: (
+      <HeroMetricCard titulo="Faturas de Cartao">
+        {cartoes.length === 0 ? (
+          <EstadoVazioCard
+            titulo="Nenhum cartao"
+            descricao="Conecte seus cartoes de credito para ver suas faturas"
+            icon={<IconCreditCard className="size-6" />}
+          />
+        ) : (
+          <div className="space-y-3">
+            <div>
+              <p className="text-2xl font-semibold tracking-tight text-foreground">
+                {formatarValor(totalFaturas)}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {cartoes.length} cartoes monitorados neste ciclo
+              </p>
+            </div>
+            {cartoes.slice(0, 3).map((cartao) => {
+              const percentual =
+                cartao.limite > 0
+                  ? (cartao.faturaAtual / cartao.limite) * 100
+                  : 0
+
               return (
-                <div key={meta.id} className="space-y-2 border border-border/60 p-3">
+                <div
+                  key={cartao.id}
+                  className="rounded-md border border-border/50 bg-muted/10 p-3"
+                >
                   <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-medium">{meta.nome}</p>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-foreground">
+                        {cartao.nome}
+                      </p>
                       <p className="text-xs text-muted-foreground">
-                        {formatarMoeda(meta.valorAtual)} de{" "}
-                        {formatarMoeda(meta.valorAlvo)}
+                        {Math.round(percentual)}% do limite
                       </p>
                     </div>
-                    <Badge variant="secondary">{meta.status}</Badge>
-                  </div>
-                  <Progress value={progresso} />
-                  <div className="flex items-center justify-between text-xs text-muted-foreground">
-                    <span>
-                      Contribuicao mensal {formatarMoeda(meta.contribuicaoMensal)}
+                    <span className="text-sm font-semibold text-foreground">
+                      {formatarValor(cartao.faturaAtual)}
                     </span>
-                    <span>{Math.round(progresso)}%</span>
                   </div>
                 </div>
               )
             })}
           </div>
-        </CardWidget>
-      ),
-    },
-    orcamentos: {
-      id: "orcamentos",
-      titulo: "Orcamentos",
-      descricao: "Status por categoria e consumo",
-      categoria: "PLANEJAMENTO",
-      tamanhosDisponiveis: ["P", "M", "G", "XL"],
-      render: () => (
-        <CardWidget
-          titulo="Orcamentos"
-          descricao="Quais categorias estao dentro ou acima do plano."
-          acoes={<Badge variant="outline">{orcamentos.length} categorias</Badge>}
-        >
-          <div className="space-y-4">
-            {orcamentos.map((orcamento) => {
-              const percentual = (orcamento.realizado / orcamento.planejado) * 100
-              return (
-                <div key={orcamento.id} className="space-y-2 border border-border/60 p-3">
-                  <div className="flex items-center justify-between">
-                    <p className="text-sm font-medium">{orcamento.categoria}</p>
-                    <span className="text-xs text-muted-foreground">
-                      {Math.round(percentual)}%
+        )}
+      </HeroMetricCard>
+    ),
+    "investimentos-nacionais": (
+      <HeroMetricCard titulo="Investimentos Nacionais">
+        {investimentosNacionais.length === 0 ? (
+          <EstadoVazioCard
+            titulo="Nenhum investimento"
+            descricao="Conecte suas contas de investimento"
+            icon={<IconTrendingUp className="size-6" />}
+          />
+        ) : (
+          <div className="space-y-3">
+            <div>
+              <p className="text-2xl font-semibold tracking-tight text-foreground">
+                {formatarValor(totalInvestimentosNacionais)}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {investimentosNacionais.length} contas de investimento
+              </p>
+            </div>
+            {investimentosNacionais.slice(0, 3).map((conta) => (
+              <div
+                key={conta.id}
+                className="rounded-md border border-border/50 bg-muted/10 p-3"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <LogoBanco instituicao={conta.instituicao} tamanho="sm" />
+                    <span className="truncate text-sm text-foreground/85">
+                      {conta.nome}
                     </span>
                   </div>
-                  <Progress value={percentual} />
-                  <div className="flex items-center justify-between text-xs text-muted-foreground">
-                    <span>Planejado {formatarMoeda(orcamento.planejado)}</span>
-                    <span>Realizado {formatarMoeda(orcamento.realizado)}</span>
-                  </div>
+                  <span className="text-sm font-semibold text-foreground">
+                    {formatarValor(conta.saldoAtual)}
+                  </span>
                 </div>
-              )
-            })}
+              </div>
+            ))}
           </div>
-        </CardWidget>
-      ),
-    },
+        )}
+      </HeroMetricCard>
+    ),
+    "investimentos-internacionais": (
+      <HeroMetricCard titulo="Investimentos Internacionais">
+        {totalInvestimentosInternacionais === 0 ? (
+          <EstadoVazioCard
+            titulo="Nenhum investimento"
+            descricao="Conecte suas corretoras internacionais"
+            icon={<IconTrendingUp className="size-6" />}
+          />
+        ) : (
+          <div className="space-y-3">
+            <p className="text-2xl font-semibold tracking-tight text-foreground">
+              {formatarValor(totalInvestimentosInternacionais)}
+            </p>
+          </div>
+        )}
+      </HeroMetricCard>
+    ),
+    comparacao: null,
+    categorias: null,
+    orcamento: null,
+    revisar: null,
+    transacoes: null,
+    "principais-categorias": null,
+    "evolucao-grupo": null,
+    "despesas-grupo": null,
   }
 
-  const widgetsVisiveisOrdenados = configuracaoWidgets
-    .filter((item) => item.visivel)
-    .map((item) => ({
-      configuracao: item,
-      widget: definicoesWidgets[item.id],
-    }))
-    .filter((item) =>
-      filtroAtivo === "TODOS" ? true : item.widget.categoria === filtroAtivo
-    )
-
   return (
-    <div className="space-y-6">
-      <CabecalhoPagina
-        titulo=""
-        descricao=""
-        acoes={
-          <>
-            <div className="flex flex-wrap items-center gap-2">
-              {filtrosDashboard.map((filtro) => (
-                <Button
-                  key={filtro.id}
-                  size="sm"
-                  variant={filtroAtivo === filtro.id ? "default" : "outline"}
-                  onClick={() => setFiltroAtivo(filtro.id)}
-                >
-                  <IconFilter className="size-3.5" />
-                  {filtro.rotulo}
-                </Button>
-              ))}
-            </div>
+    <div className="space-y-6 bg-background px-6 py-6 md:px-8">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <span className="text-lg font-semibold text-foreground/85">
+            Bem vindo de volta, {primeiroNome}!
+          </span>
+        </div>
 
+        <Popover>
+          <PopoverTrigger asChild>
             <Button
               size="sm"
-              variant={customizacaoAberta ? "default" : "outline"}
-              onClick={() => setCustomizacaoAberta((atual) => !atual)}
+              variant="outline"
+              className="h-11 rounded-md border-border/70 bg-background px-4 shadow-sm"
             >
-              <IconAdjustmentsHorizontal className="size-3.5" />
-              {customizacaoAberta ? "Editando dashboard" : "Customizar cards"}
+              <IconLayoutGrid className="size-4" />
+              Customizar
+              <span className="ml-1 inline-flex size-5 items-center justify-center rounded-md bg-muted text-[11px] font-semibold text-muted-foreground">
+                {totalWidgetsAtivos}
+              </span>
             </Button>
-          </>
-        }
-      />
+          </PopoverTrigger>
+          <PopoverContent
+            align="end"
+            sideOffset={10}
+            className="z-[99999] w-72 p-0"
+          >
+            <div className="border-b border-border p-3">
+              <h3 className="text-sm font-medium text-foreground">
+                Widgets do Dashboard
+              </h3>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Escolha quais widgets exibir
+              </p>
+            </div>
+
+            <div className="max-h-[320px] space-y-0.5 overflow-y-auto p-2">
+              {secoesConfiguraveis.map((secao) => (
+                <label
+                  key={secao.id}
+                  htmlFor={`widget-${secao.id}`}
+                  className="flex cursor-pointer items-start gap-3 rounded-md p-2 transition-colors hover:bg-muted/50"
+                >
+                  <Checkbox
+                    id={`widget-${secao.id}`}
+                    checked={configuracaoSecoes[secao.id]}
+                    onCheckedChange={(checked) =>
+                      setConfiguracaoSecoes((atual) => ({
+                        ...atual,
+                        [secao.id]: checked === true,
+                      }))
+                    }
+                    aria-label={`Alternar ${secao.titulo}`}
+                    className="mt-0.5"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium leading-tight text-foreground">
+                      {secao.titulo}
+                    </p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {secao.descricao}
+                    </p>
+                  </div>
+                </label>
+              ))}
+            </div>
+          </PopoverContent>
+        </Popover>
+      </div>
 
       {transacoesQuery.isError ? (
-        <Card>
-          <CardContent className="p-5 text-sm text-destructive">
-            Nao foi possivel carregar os dados reais do backend. Exibindo dados
-            locais onde necessario.
+        <Card className="rounded-[20px] border-destructive/30 bg-destructive/5">
+          <CardContent className="p-4 text-sm text-destructive">
+            Nao foi possivel carregar o dashboard completamente agora. Os blocos
+            abaixo continuam usando os dados disponiveis.
           </CardContent>
         </Card>
       ) : null}
 
-      {customizacaoAberta ? (
-        <Card className="border-border/70">
-          <CardHeader className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-            <div className="space-y-1">
-              <CardTitle className="text-base">Editar layout do dashboard</CardTitle>
-              <CardDescription>
-                Ajuste visibilidade, tamanho e ordem dos widgets sem sair da tela. Para
-                mover um card, passe o mouse sobre ele e arraste o icone do topo.
-              </CardDescription>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="outline"
-                onClick={() => setConfiguracaoWidgets(configuracaoWidgetPadrao)}
-              >
-                Resetar layout
-              </Button>
-              <Button onClick={() => setCustomizacaoAberta(false)}>Concluir edicao</Button>
-            </div>
-          </CardHeader>
-          <CardContent className="grid gap-4 xl:grid-cols-[0.92fr_1.08fr]">
-            <div className="border border-border/70 bg-muted/20 p-4">
-              <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
-                Resumo
-              </p>
-              <div className="mt-4 grid gap-3">
-                <div className="border border-border/60 bg-background p-3">
-                  <p className="text-xs text-muted-foreground">Widgets visiveis</p>
-                  <p className="mt-1 text-2xl font-semibold">
-                    {configuracaoWidgets.filter((item) => item.visivel).length}
+      {secoesHeroVisiveis.length > 0 ? (
+        <section>
+          <div
+            className="grid gap-5"
+            style={{
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))",
+            }}
+          >
+            {secoesHeroVisiveis.map((sectionId) => (
+              <div key={sectionId} className="min-w-0">
+                {cardsHero[sectionId]}
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {secoesDetalheVisiveis.length > 0 ? (
+        <section className="grid gap-5 xl:grid-cols-3">
+          {configuracaoSecoes.comparacao ? (
+            <CardBase
+              titulo={tituloComparacao}
+              action={
+                <div className="inline-flex rounded-md border border-border/60 bg-background/60 p-1">
+                  <button
+                    type="button"
+                    className={cn(
+                      "rounded-md px-3 py-1 text-xs font-medium transition-colors",
+                      modoComparacao === "despesa"
+                        ? "bg-secondary text-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                    onClick={() => setModoComparacao("despesa")}
+                  >
+                    Despesa
+                  </button>
+                  <button
+                    type="button"
+                    className={cn(
+                      "rounded-md px-3 py-1 text-xs font-medium transition-colors",
+                      modoComparacao === "receita"
+                        ? "bg-secondary text-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                    onClick={() => setModoComparacao("receita")}
+                  >
+                    Receita
+                  </button>
+                </div>
+              }
+              className="xl:col-span-2"
+            >
+              <div className="space-y-5">
+                <div>
+                  <p className="text-4xl font-semibold tracking-tight text-foreground">
+                    {formatarValor(valorAtualComparacao)}
+                  </p>
+                  <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                    <span
+                      className={cn(
+                        "font-semibold",
+                        comparacaoFavoravel
+                          ? "text-emerald-400"
+                          : "text-destructive"
+                      )}
+                    >
+                      {formatarPercentual(variacaoComparacao ?? 0)}
+                    </span>
+                    <span className="text-muted-foreground">
+                      vs {formatarValor(valorAnteriorComparacao)} mes anterior
+                    </span>
+                  </div>
+                  <p
+                    className={cn(
+                      "mt-2 text-sm",
+                      comparacaoFavoravel
+                        ? "text-emerald-400"
+                        : "text-destructive"
+                    )}
+                  >
+                    {modoComparacao === "despesa"
+                      ? comparacaoFavoravel
+                        ? `Economizou ${formatarValor(diferencaComparacao)}`
+                        : `Gastou ${formatarValor(diferencaComparacao)} a mais`
+                      : comparacaoFavoravel
+                        ? `Cresceu ${formatarValor(diferencaComparacao)}`
+                        : `Recebeu ${formatarValor(diferencaComparacao)} a menos`}
                   </p>
                 </div>
-                <div className="border border-border/60 bg-background p-3">
-                  <p className="text-xs text-muted-foreground">Categoria filtrada</p>
-                  <p className="mt-1 text-lg font-semibold">{filtroAtivo.toLowerCase()}</p>
+
+                <div className="h-[340px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={comparacaoAcumulada}>
+                      <CartesianGrid
+                        stroke="rgba(148,163,184,0.08)"
+                        strokeDasharray="3 6"
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="dia"
+                        tickLine={false}
+                        axisLine={false}
+                        tick={{
+                          fill: "var(--color-muted-foreground)",
+                          fontSize: 12,
+                        }}
+                      />
+                      <YAxis
+                        tickLine={false}
+                        axisLine={false}
+                        tick={{
+                          fill: "var(--color-muted-foreground)",
+                          fontSize: 12,
+                        }}
+                        tickFormatter={(valor) => `${simboloMoeda} ${valor}`}
+                      />
+                      <Tooltip
+                        cursor={{
+                          stroke: "rgba(255,255,255,0.5)",
+                          strokeWidth: 1,
+                        }}
+                        content={
+                          <TooltipComparacao formatarValor={formatarValor} />
+                        }
+                      />
+                      <ReferenceLine
+                        x={String(diaAtual)}
+                        stroke="rgba(255,255,255,0.5)"
+                        strokeWidth={1}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="atual"
+                        stroke="#36E58A"
+                        strokeWidth={3}
+                        dot={false}
+                        connectNulls={false}
+                        activeDot={{
+                          r: 6,
+                          fill: "#36E58A",
+                          stroke: "#ffffff",
+                          strokeWidth: 2,
+                        }}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="anterior"
+                        stroke="#7E8799"
+                        strokeDasharray="8 6"
+                        strokeWidth={2.4}
+                        dot={false}
+                        activeDot={{
+                          r: 5,
+                          fill: "#7E8799",
+                          stroke: "#ffffff",
+                          strokeWidth: 2,
+                        }}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
                 </div>
-                <div className="border border-border/60 bg-background p-3">
-                  <p className="text-xs text-muted-foreground">Modo de edicao</p>
-                  <p className="mt-1 text-lg font-semibold">Ativo</p>
+
+                <div className="flex items-center justify-center gap-5 text-xs text-muted-foreground">
+                  <div className="flex items-center gap-2">
+                    <span className="size-2 rounded-md bg-emerald-400" />
+                    <span>Mes atual</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="size-2 rounded-md bg-slate-400" />
+                    <span>Mes passado</span>
+                  </div>
                 </div>
               </div>
-            </div>
+            </CardBase>
+          ) : null}
 
-            <div className="max-h-[60vh] space-y-3 overflow-y-auto pr-1">
-              {configuracaoWidgets.map((item, indice) => {
-                const widget = definicoesWidgets[item.id]
-                const indiceTamanho = widget.tamanhosDisponiveis.indexOf(item.tamanho)
-
-                return (
-                  <div key={item.id} className="border border-border/70 p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <p className="text-sm font-semibold">{widget.titulo}</p>
-                          <Badge variant="secondary">{widget.categoria.toLowerCase()}</Badge>
-                        </div>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {widget.descricao}
-                        </p>
-                      </div>
-                      <Button
-                        size="icon-sm"
-                        variant={item.visivel ? "secondary" : "outline"}
-                        onClick={() =>
-                          atualizarWidget(item.id, (atual) => ({
-                            ...atual,
-                            visivel: !atual.visivel,
-                          }))
-                        }
-                      >
-                        {item.visivel ? (
-                          <IconEye className="size-3.5" />
-                        ) : (
-                          <IconEyeOff className="size-3.5" />
-                        )}
-                      </Button>
-                    </div>
-
-                    <div className="mt-4 flex flex-wrap items-center gap-2">
-                      {widget.tamanhosDisponiveis.map((tamanho) => (
-                        <Button
-                          key={tamanho}
-                          size="sm"
-                          variant={item.tamanho === tamanho ? "default" : "outline"}
-                          onClick={() =>
-                            atualizarWidget(item.id, (atual) => ({
-                              ...atual,
-                              tamanho,
-                            }))
-                          }
+          {configuracaoSecoes.categorias ? (
+            <CardBase titulo="Gastos por Categoria">
+              <div className="space-y-4">
+                <div className="relative flex items-center justify-center">
+                  <div className="relative h-[220px] w-[220px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={gastosPorCategoria}
+                          dataKey="valor"
+                          nameKey="categoria"
+                          innerRadius={62}
+                          outerRadius={92}
+                          paddingAngle={3}
+                          strokeWidth={0}
                         >
-                          {tamanho}
-                        </Button>
-                      ))}
-                    </div>
-
-                    <div className="mt-4 flex items-center justify-between gap-3">
+                          {gastosPorCategoria.map((item) => (
+                            <Cell key={item.categoria} fill={item.cor} />
+                          ))}
+                        </Pie>
+                        <Tooltip
+                          content={
+                            <TooltipPadrao formatarValor={formatarValor} />
+                          }
+                        />
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
                       <span className="text-xs text-muted-foreground">
-                        Posicao #{indice + 1} • Tamanho {item.tamanho}
+                        Total
                       </span>
-                      <div className="flex items-center gap-2">
-                        <Button
-                          size="icon-sm"
-                          variant="outline"
-                          disabled={indiceTamanho <= 0}
-                          onClick={() =>
-                            atualizarWidget(item.id, (atual) => ({
-                              ...atual,
-                              tamanho:
-                                widget.tamanhosDisponiveis[Math.max(0, indiceTamanho - 1)],
-                            }))
-                          }
-                        >
-                          -
-                        </Button>
-                        <Button
-                          size="icon-sm"
-                          variant="outline"
-                          disabled={indiceTamanho >= widget.tamanhosDisponiveis.length - 1}
-                          onClick={() =>
-                            atualizarWidget(item.id, (atual) => ({
-                              ...atual,
-                              tamanho:
-                                widget.tamanhosDisponiveis[
-                                  Math.min(
-                                    widget.tamanhosDisponiveis.length - 1,
-                                    indiceTamanho + 1
-                                  )
-                                ],
-                            }))
-                          }
-                        >
-                          +
-                        </Button>
-                        <Button
-                          size="icon-sm"
-                          variant="outline"
-                          disabled={indice === 0}
-                          onClick={() => moverWidget(item.id, "CIMA")}
-                        >
-                          <IconChevronUp className="size-3.5" />
-                        </Button>
-                        <Button
-                          size="icon-sm"
-                          variant="outline"
-                          disabled={indice === configuracaoWidgets.length - 1}
-                          onClick={() => moverWidget(item.id, "BAIXO")}
-                        >
-                          <IconChevronDown className="size-3.5" />
-                        </Button>
-                      </div>
+                      <span className="text-4xl font-semibold text-foreground">
+                        {despesas >= 1000
+                          ? `${simboloMoeda} ${(despesas / 1000).toFixed(1)}K`
+                          : formatarValor(despesas)}
+                      </span>
                     </div>
                   </div>
-                )
-              })}
-            </div>
-          </CardContent>
-        </Card>
-      ) : null}
+                </div>
 
-      <section className="grid gap-4 xl:grid-cols-12">
-        {widgetsVisiveisOrdenados.length === 0 ? (
-          <Card className="xl:col-span-12">
-            <CardContent className="flex flex-col items-center justify-center gap-3 p-10 text-center">
-              <div className="border border-border/70 bg-muted/20 p-3 text-muted-foreground">
-                <IconLayoutDashboard className="size-5" />
-              </div>
-              <div>
-                <p className="text-sm font-medium">Nenhum widget visivel neste filtro</p>
-                <p className="text-xs text-muted-foreground">
-                  Altere o filtro atual ou abra a personalizacao para reexibir os cards que quiser.
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-        ) : null}
+                <div className="space-y-2">
+                  {gastosPorCategoria.slice(0, 5).map((item) => (
+                    <div
+                      key={item.categoria}
+                      className="flex items-center gap-3 rounded-lg p-2 transition-colors hover:bg-muted/40"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-lg">{item.emoji}</span>
+                        <span
+                          className="size-2 rounded-md"
+                          style={{ backgroundColor: item.cor }}
+                        />
+                      </div>
+                      <span className="flex-1 truncate text-sm text-foreground/90">
+                        {item.categoria}
+                      </span>
+                      <div className="shrink-0 text-right">
+                        <span className="text-sm font-medium text-foreground">
+                          {formatarValor(item.valor)}
+                        </span>
+                        <span className="ml-2 text-xs text-muted-foreground">
+                          {item.percentual}%
+                        </span>
+                      </div>
+                    </div>
+                  ))}
 
-        {widgetsVisiveisOrdenados.map(({ configuracao, widget }) => (
-          <div
-            key={widget.id}
-            className={cn(
-              "group/widget relative md:col-span-2 xl:col-span-12 transition-all",
-              classNameTamanhoWidget(configuracao.tamanho)
-            )}
-            onDragOver={(event) => arrastarSobreWidget(event, widget.id)}
-            onDrop={(event) => soltarWidget(event, widget.id)}
-          >
-            {customizacaoAberta ? (
-              <div className="pointer-events-none absolute inset-x-0 -top-4 z-10 flex justify-center opacity-0 transition-opacity duration-150 group-hover/widget:opacity-100">
+                  <button
+                    type="button"
+                    className="w-full py-2 text-center text-xs text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    Ver todas as {gastosPorCategoria.length} categorias →
+                  </button>
+                </div>
+              </div>
+            </CardBase>
+          ) : null}
+
+          {configuracaoSecoes.orcamento ? (
+            <CardBase
+              titulo="Gastos Mensal vs Orcamento"
+              action={
                 <button
                   type="button"
-                  draggable
-                  onDragStart={(event) => iniciarDragWidget(event, widget.id)}
-                  onDragEnd={finalizarDragWidget}
-                  className="pointer-events-auto border border-border/80 bg-background p-2 text-muted-foreground shadow-sm transition-colors hover:text-foreground active:cursor-grabbing"
-                  title="Segure e arraste para reposicionar o card"
+                  className="text-xs font-medium tracking-wide text-muted-foreground/70 transition-colors hover:text-muted-foreground"
                 >
-                  <IconGripVertical className="size-4 cursor-grab" />
+                  ORCAMENTO →
                 </button>
-              </div>
-            ) : null}
-            {customizacaoAberta ? (
-              <div className="mb-2 flex items-center justify-between border border-dashed border-border/70 bg-muted/15 px-3 py-2 text-xs text-muted-foreground">
-                <span>{widget.titulo}</span>
-                <span>Tamanho {configuracao.tamanho}</span>
-              </div>
-            ) : null}
-            <div
-              className={cn(
-                "transition-all",
-                customizacaoAberta &&
-                  "outline outline-1 outline-transparent outline-offset-4 group-hover/widget:outline-border",
-                widgetAlvoId === widget.id && "outline outline-1 outline-primary outline-offset-4"
-              )}
+              }
             >
-              {widget.render(configuracao.tamanho)}
-            </div>
-          </div>
-        ))}
-      </section>
+              <div className="flex min-h-[320px] flex-col items-center justify-center gap-4 py-6">
+                <IconTarget className="size-16 text-muted-foreground/30" />
+                <div className="space-y-1 text-center">
+                  <p className="text-sm font-semibold text-foreground">
+                    Nenhum orcamento encontrado
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Crie seu primeiro orcamento para{" "}
+                    {formatarRotuloMes(inicioMesAtual)}
+                  </p>
+                </div>
+                <Button className="bg-orange-500 hover:bg-orange-600">
+                  Criar Orcamento
+                </Button>
+              </div>
+            </CardBase>
+          ) : null}
+
+          {configuracaoSecoes.revisar ? (
+            <CardBase
+              titulo={
+                <div className="flex items-center gap-2.5">
+                  <span>Para Revisar</span>
+                  <span className="inline-flex min-w-[22px] items-center justify-center rounded-md bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                    {transacoesParaRevisarBase.length > 0
+                      ? transacoesParaRevisarBase.length
+                      : transacoesParaRevisar.length}
+                  </span>
+                </div>
+              }
+              action={
+                <button
+                  type="button"
+                  className="flex items-center gap-1 rounded-lg px-2 py-1 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
+                >
+                  <span>Ver todas</span>
+                  <IconChevronRight className="size-4" />
+                </button>
+              }
+            >
+              <p className="mb-3 text-[13px] text-muted-foreground">
+                Categorize ou confirme estes lancamentos
+              </p>
+              <div className="-mx-2 space-y-0.5">
+                {transacoesParaRevisar.map((item) => (
+                  <button
+                    key={`revisar-${item.id}`}
+                    type="button"
+                    className="group flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left transition-all hover:bg-amber-50/70 dark:hover:bg-amber-900/15"
+                  >
+                    <div className="relative shrink-0">
+                      <div className="flex size-10 items-center justify-center rounded-md bg-muted/40 ring-1 ring-black/[0.04] dark:ring-white/[0.06]">
+                        <LogoBanco
+                          instituicao={item.contaInstituicao}
+                          tamanho="sm"
+                        />
+                      </div>
+                      <div className="absolute -right-0.5 -bottom-0.5 flex size-4 items-center justify-center rounded-md bg-amber-400 ring-2 ring-background">
+                        <span className="size-1.5 rounded-md bg-white" />
+                      </div>
+                    </div>
+                    <div className="min-w-0 flex-1 py-0.5">
+                      <p className="truncate text-[14px] leading-snug font-medium text-foreground">
+                        {item.descricao}
+                      </p>
+                      <p className="mt-0.5 truncate text-[12px] text-muted-foreground">
+                        {item.conta}
+                        <span className="mx-1.5 opacity-40">·</span>
+                        {formatarData(item.data)}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <div className="text-right">
+                        <p
+                          className={cn(
+                            "text-[14px] font-semibold tracking-tight",
+                            item.tipo === "receita"
+                              ? "text-emerald-500"
+                              : "text-foreground"
+                          )}
+                        >
+                          {item.tipo === "receita" ? "+" : "-"}{" "}
+                          {formatarValor(item.valor)}
+                        </p>
+                      </div>
+                      <IconChevronRight className="size-4 text-muted-foreground/50 transition-colors group-hover:text-muted-foreground" />
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </CardBase>
+          ) : null}
+
+          {configuracaoSecoes.transacoes ? (
+            <CardBase
+              titulo="Transacoes"
+              action={
+                <button
+                  type="button"
+                  className="text-xs font-medium text-muted-foreground/70 transition-colors hover:text-muted-foreground"
+                >
+                  Todas transacoes →
+                </button>
+              }
+            >
+              <p className="mb-3 text-[13px] text-muted-foreground">
+                Mais recentes
+              </p>
+              <div className="space-y-2">
+                {transacoesOrdenadas.slice(0, 5).map((item) => (
+                  <div
+                    key={`transacao-${item.id}`}
+                    className="flex items-center justify-between gap-3 rounded-md py-2"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <LogoBanco
+                        instituicao={item.contaInstituicao}
+                        tamanho="sm"
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-foreground">
+                          {item.descricao}
+                        </p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {item.categoria}
+                          <span className="mx-1.5 opacity-40">·</span>
+                          {formatarData(item.data)}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={cn(
+                        "shrink-0 text-sm font-semibold",
+                        item.tipo === "receita"
+                          ? "text-emerald-500"
+                          : "text-destructive"
+                      )}
+                    >
+                      {item.tipo === "receita" ? "+" : "-"}
+                      {formatarValor(item.valor)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </CardBase>
+          ) : null}
+
+          {configuracaoSecoes["principais-categorias"] ? (
+            <CardBase
+              titulo="PRINCIPAIS CATEGORIAS"
+              action={
+                <button
+                  type="button"
+                  className="flex items-center gap-1 text-xs font-medium text-muted-foreground/70 transition-colors hover:text-muted-foreground"
+                >
+                  Ver mais
+                  <IconChevronRight className="size-3.5" />
+                </button>
+              }
+              className="xl:col-span-2"
+            >
+              <div className="space-y-2">
+                <div className="grid grid-cols-[minmax(0,1.5fr)_110px_minmax(160px,1fr)_82px_90px] gap-4 px-4 pb-2 text-[11px] text-muted-foreground">
+                  <span>Categoria</span>
+                  <span className="text-right">Atual</span>
+                  <span>vs Anterior</span>
+                  <span className="text-right">Var.</span>
+                  <span className="text-right">Anterior</span>
+                </div>
+
+                {categoriasPrincipais.map((item) => (
+                  <div
+                    key={item.categoria}
+                    className="grid grid-cols-[minmax(0,1.5fr)_110px_minmax(160px,1fr)_82px_90px] items-center gap-4 rounded-md px-4 py-2.5 transition-colors hover:bg-muted/30"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span
+                        className="size-2.5 rounded-md"
+                        style={{ backgroundColor: item.cor }}
+                      />
+                      <span className="shrink-0 text-sm">{item.emoji}</span>
+                      <span className="truncate text-sm font-medium text-foreground">
+                        {item.categoria}
+                      </span>
+                    </div>
+
+                    <div className="text-right text-sm font-semibold text-foreground">
+                      {formatarValor(item.valor)}
+                    </div>
+
+                    <div className="h-3 rounded-md bg-muted/50">
+                      <div
+                        className={cn(
+                          "h-full rounded-md",
+                          item.variacao !== null && item.variacao > 0
+                            ? "bg-red-500"
+                            : "bg-emerald-500"
+                        )}
+                        style={{ width: `${Math.max(item.barra, 6)}%` }}
+                      />
+                    </div>
+
+                    <div className="text-right">
+                      <Badge variant={variantPorVariacao(item.variacao)}>
+                        {item.variacao === null
+                          ? "novo"
+                          : formatarPercentual(item.variacao)}
+                      </Badge>
+                    </div>
+
+                    <div className="text-right text-sm text-muted-foreground">
+                      {item.anterior > 0 ? formatarValor(item.anterior) : "--"}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardBase>
+          ) : null}
+
+          {configuracaoSecoes["evolucao-grupo"] ? (
+            <CardBase
+              titulo="Evolucao por Grupo"
+              action={
+                <Select
+                  value={grupoEfetivo || "__vazio__"}
+                  onValueChange={setGrupoSelecionado}
+                >
+                  <SelectTrigger className="h-10 w-[170px] rounded-md border-border/60 bg-background/60">
+                    <SelectValue placeholder="Selecione um grupo" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {gruposDisponiveis.length === 0 ? (
+                      <SelectItem value="__vazio__" disabled>
+                        Nenhum grupo
+                      </SelectItem>
+                    ) : (
+                      gruposDisponiveis.map((grupo) => (
+                        <SelectItem key={grupo} value={grupo}>
+                          {grupo}
+                        </SelectItem>
+                      ))
+                    )}
+                  </SelectContent>
+                </Select>
+              }
+            >
+              {grupoEfetivo ? (
+                <div className="space-y-4">
+                  <div className="h-[260px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={serieGrupoSelecionado}>
+                        <CartesianGrid
+                          stroke="rgba(148,163,184,0.08)"
+                          strokeDasharray="3 6"
+                          vertical={false}
+                        />
+                        <XAxis
+                          dataKey="mes"
+                          tickLine={false}
+                          axisLine={false}
+                          tick={{
+                            fill: "var(--color-muted-foreground)",
+                            fontSize: 12,
+                          }}
+                        />
+                        <YAxis
+                          tickLine={false}
+                          axisLine={false}
+                          tick={{
+                            fill: "var(--color-muted-foreground)",
+                            fontSize: 12,
+                          }}
+                          tickFormatter={(valor) => `${simboloMoeda} ${valor}`}
+                        />
+                        <Tooltip
+                          content={
+                            <TooltipPadrao formatarValor={formatarValor} />
+                          }
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="valor"
+                          stroke="#36E58A"
+                          fill="rgba(54,229,138,0.18)"
+                          strokeWidth={2.5}
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex min-h-[300px] items-center justify-center text-center text-muted-foreground">
+                  Selecione um grupo para ver a evolucao
+                </div>
+              )}
+            </CardBase>
+          ) : null}
+
+          {configuracaoSecoes["despesas-grupo"] ? (
+            <CardBase titulo="Despesas por Grupo" className="xl:col-span-2">
+              <div className="space-y-4">
+                <div className="h-[340px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={despesasPorGrupoMensal}>
+                      <CartesianGrid
+                        stroke="rgba(148,163,184,0.08)"
+                        strokeDasharray="3 6"
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="mes"
+                        tickLine={false}
+                        axisLine={false}
+                        tick={{
+                          fill: "var(--color-muted-foreground)",
+                          fontSize: 12,
+                        }}
+                      />
+                      <YAxis
+                        tickLine={false}
+                        axisLine={false}
+                        tick={{
+                          fill: "var(--color-muted-foreground)",
+                          fontSize: 12,
+                        }}
+                        tickFormatter={(valor) => `${valor / 1000} mil`}
+                      />
+                      <Tooltip
+                        content={
+                          <TooltipPadrao formatarValor={formatarValor} />
+                        }
+                      />
+                      {categoriasStack.map((categoria, indice) => (
+                        <Bar
+                          key={categoria}
+                          dataKey={categoria}
+                          stackId="despesas"
+                          fill={
+                            paletaCategorias[indice % paletaCategorias.length]
+                          }
+                          radius={
+                            indice === categoriasStack.length - 1
+                              ? [4, 4, 0, 0]
+                              : [0, 0, 0, 0]
+                          }
+                        />
+                      ))}
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+
+                <div className="flex flex-wrap justify-center gap-x-3 gap-y-1">
+                  {categoriasStack.map((categoria, indice) => (
+                    <button
+                      key={categoria}
+                      type="button"
+                      className="flex items-center gap-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      <span
+                        className="inline-block size-2.5 rounded-md"
+                        style={{
+                          backgroundColor:
+                            paletaCategorias[indice % paletaCategorias.length],
+                        }}
+                      />
+                      <span>{obterEmojiCategoria(categoria)}</span>
+                      <span>{categoria}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </CardBase>
+          ) : null}
+        </section>
+      ) : null}
     </div>
   )
 }

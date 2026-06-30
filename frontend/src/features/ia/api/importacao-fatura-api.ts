@@ -37,6 +37,31 @@ export interface AnaliseFaturaItemIgnoradoApi {
   motivo: string
 }
 
+export interface HistoricoImportacaoFaturaApi {
+  id: string
+  contaId: string
+  contaNome: string
+  referencia: string
+  cartaoFinal: string | null
+  nomeArquivo: string
+  vencimento: string | null
+  totalFatura: number | null
+  valorImportadoPdf: number
+  totalItensImportados: number
+  totalLancamentosGerados: number
+  importadoEm: string
+  transacoes: HistoricoImportacaoFaturaItemApi[]
+}
+
+export interface HistoricoImportacaoFaturaItemApi {
+  id: string
+  descricao: string
+  valor: number
+  dataReferencia: string
+  parcelaAtual: number | null
+  totalParcelas: number | null
+}
+
 export interface AnaliseFaturaApi {
   contaId: string
   contaNome: string
@@ -58,7 +83,10 @@ export interface AnaliseFaturaApi {
 export interface ProcessarFaturaRequestApi {
   contaId: string
   referencia: string
+  nomeArquivo: string
   cartaoFinal?: string | null
+  vencimento: string
+  totalFatura: number
   itens: AnaliseFaturaItemApi[]
 }
 
@@ -92,6 +120,14 @@ export async function processarFaturaCartaoApi(payload: ProcessarFaturaRequestAp
 
   const { data } = await http.post<ProcessarFaturaResponseApi>("/faturas-cartao/processar", payload, {
     timeout: 60000,
+  })
+
+  return data
+}
+
+export async function listarHistoricoImportacaoFaturaApi(contaId: string) {
+  const { data } = await http.get<HistoricoImportacaoFaturaApi[]>("/faturas-cartao/historico", {
+    params: { contaId },
   })
 
   return data

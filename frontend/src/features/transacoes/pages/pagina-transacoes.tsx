@@ -411,7 +411,6 @@ export function PaginaTransacoes() {
   const valorFormulario = watch("valor")
   const divisoesFormulario = watch("divisoes")
   const contaIdFormulario = watch("contaId")
-  const meioPagamentoFormulario = watch("meioPagamento")
   const dataLancamentoFormulario = watch("dataLancamento")
 
   const contaSelecionadaFormulario = React.useMemo(
@@ -694,8 +693,6 @@ export function PaginaTransacoes() {
   const todasPaginadasSelecionadas =
     transacoesPaginadas.length > 0 &&
     transacoesPaginadas.every((item) => selecionadas.includes(item.id))
-
-  const todasVisiveisSelecionadas = todasPaginadasSelecionadas
 
   const transacoesSelecionadas = transacoesFiltradas.filter((item) =>
     selecionadas.includes(item.id)
@@ -1329,7 +1326,7 @@ export function PaginaTransacoes() {
                     {/* Banner de fatura para cartão de crédito */}
                     {faturaCalculada ? (
                       <div className="flex items-start gap-3 rounded-md border border-blue-500/30 bg-blue-500/5 p-3">
-                        <div className="mt-0.5 size-2 shrink-0 rounded-full bg-blue-500" />
+                        <div className="mt-0.5 size-2 shrink-0 rounded-md bg-blue-500" />
                         <div>
                           <p className="text-xs font-medium text-blue-600 dark:text-blue-400">
                             Fatura de {faturaCalculada.descricao}
@@ -1753,7 +1750,7 @@ export function PaginaTransacoes() {
           ) : null}
 
           <div className="overflow-hidden border border-border/70">
-            <div className="hidden grid-cols-[1.7fr_1fr_1fr_0.7fr_36px] items-center gap-4 border-b border-border/70 bg-muted/10 px-4 py-3 text-xs font-medium tracking-wide text-muted-foreground uppercase lg:grid">
+            <div className="hidden grid-cols-[1.7fr_1fr_1fr_0.7fr_36px] items-center gap-4 border-b border-border/70 bg-muted/10 px-4 py-3 text-xs font-medium tracking-wide text-muted-foreground  lg:grid">
               <div>Descricao</div>
               <div>Conta</div>
               <div>Categoria</div>

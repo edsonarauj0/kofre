@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { dadosIniciais } from "@/shared/lib/dados-mock"
+import { formatarMoeda, obterSimboloMoeda } from "@/shared/lib/formatadores"
 import { CabecalhoPagina } from "@/shared/components/cabecalho-pagina"
 
 const opcoesMoeda = [
@@ -47,13 +48,8 @@ export function PaginaConfiguracoes() {
   const [mensagemSucesso, setMensagemSucesso] = React.useState("")
   const [mensagemErro, setMensagemErro] = React.useState("")
 
-  React.useEffect(() => {
-    setMoedaSelecionada(moeda)
-  }, [moeda])
-
-  React.useEffect(() => {
-    setFusoSelecionado(fusoHorario)
-  }, [fusoHorario])
+  const exemplosMoeda = [129.9, 1840.45, 12650]
+  const simboloMoeda = obterSimboloMoeda(moedaSelecionada)
 
   return (
     <div className="space-y-6">
@@ -76,15 +72,24 @@ export function PaginaConfiguracoes() {
           <CardContent className="space-y-3">
             <div>
               <Label className="mb-1 text-xs font-medium">Nome</Label>
-              <Input defaultValue={nome ?? dadosIniciais.usuario.nome} readOnly />
+              <Input
+                defaultValue={nome ?? dadosIniciais.usuario.nome}
+                readOnly
+              />
             </div>
             <div>
               <Label className="mb-1 text-xs font-medium">Email</Label>
-              <Input defaultValue={email ?? dadosIniciais.usuario.email} readOnly />
+              <Input
+                defaultValue={email ?? dadosIniciais.usuario.email}
+                readOnly
+              />
             </div>
             <div>
               <Label className="mb-1 text-xs font-medium">Moeda</Label>
-              <Select value={moedaSelecionada} onValueChange={setMoedaSelecionada}>
+              <Select
+                value={moedaSelecionada}
+                onValueChange={setMoedaSelecionada}
+              >
                 <SelectTrigger>
                   <SelectValue placeholder="Selecione a moeda" />
                 </SelectTrigger>
@@ -99,7 +104,10 @@ export function PaginaConfiguracoes() {
             </div>
             <div>
               <Label className="mb-1 text-xs font-medium">Fuso horario</Label>
-              <Select value={fusoSelecionado} onValueChange={setFusoSelecionado}>
+              <Select
+                value={fusoSelecionado}
+                onValueChange={setFusoSelecionado}
+              >
                 <SelectTrigger>
                   <SelectValue placeholder="Selecione o fuso horario" />
                 </SelectTrigger>
@@ -111,6 +119,35 @@ export function PaginaConfiguracoes() {
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+            <div className="rounded-md border border-border/60 bg-muted/15 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs tracking-[0.18em] text-muted-foreground uppercase">
+                    Pre-visualizacao da moeda
+                  </p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    O dashboard e os formularios passam a exibir os valores
+                    neste formato.
+                  </p>
+                </div>
+                <Badge variant="secondary">{simboloMoeda}</Badge>
+              </div>
+              <div className="mt-4 grid gap-2">
+                {exemplosMoeda.map((valor) => (
+                  <div
+                    key={valor}
+                    className="flex items-center justify-between rounded-md border border-border/50 bg-background/70 px-3 py-2"
+                  >
+                    <span className="text-xs text-muted-foreground">
+                      Exemplo
+                    </span>
+                    <span className="text-sm font-medium">
+                      {formatarMoeda(valor, moedaSelecionada)}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
             <div className="pt-2">
               <Button
@@ -127,7 +164,9 @@ export function PaginaConfiguracoes() {
                     })
                     setMensagemSucesso("Preferencias atualizadas com sucesso.")
                   } catch {
-                    setMensagemErro("Nao foi possivel salvar suas preferencias agora.")
+                    setMensagemErro(
+                      "Nao foi possivel salvar suas preferencias agora."
+                    )
                   } finally {
                     setSalvando(false)
                   }

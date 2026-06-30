@@ -17,6 +17,7 @@ import com.kofre.domain.repository.UsuarioRepository;
 import com.kofre.interfaces.exception.RecursoNaoEncontradoException;
 import com.kofre.interfaces.exception.RegraDeNegocioException;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -147,6 +148,83 @@ public class TransacaoService {
 
         telegramFinancialSnapshotService.sincronizarUsuario(usuarioId);
         return Objects.requireNonNull(primeiraTransacao);
+    }
+
+    @Transactional
+    public List<Transacao> criarParcelamentoImportado(
+            UUID usuarioId,
+            String perfilId,
+            String contaId,
+            String categoriaId,
+            String descricao,
+            BigDecimal valorParcela,
+            LocalDate dataPrimeiraParcela,
+            String observacao,
+            String meioPagamento,
+            int parcelaAtual,
+            int totalParcelas) {
+        Usuario usuario = usuarioRepository.findById(usuarioId)
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Usuário não encontrado"));
+        PerfilFinanceiro perfilFinanceiro = perfilFinanceiroService.resolver(usuarioId, perfilId);
+        Conta conta = buscarConta(usuarioId, perfilFinanceiro.getId(), contaId);
+        Categoria categoria = buscarCategoria(usuarioId, perfilFinanceiro.getId(), categoriaId);
+
+        validarCategoriaCompativel(TipoTransacao.DESPESA, categoria);
+
+        int quantidadeParcelas = resolverQuantidadeParcelas(totalParcelas);
+        validarParcelamento(TipoTransacao.DESPESA, quantidadeParcelas);
+
+        if (valorParcela == null || valorParcela.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new RegraDeNegocioException("O valor da parcela precisa ser maior que zero");
+        }
+        if (parcelaAtual < 1 || parcelaAtual > quantidadeParcelas) {
+            throw new RegraDeNegocioException("Parcela atual inválida para o parcelamento informado");
+        }
+
+        BigDecimal valorParcelaNormalizado = valorParcela.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal valorOriginal = valorParcelaNormalizado
+                .multiply(BigDecimal.valueOf(quantidadeParcelas))
+                .setScale(2, RoundingMode.HALF_UP);
+        UUID grupoParcelamentoId = UUID.randomUUID();
+        List<Transacao> criadas = new ArrayList<>();
+
+        for (int numeroParcela = parcelaAtual; numeroParcela <= quantidadeParcelas; numeroParcela++) {
+            LocalDate dataParcela = dataPrimeiraParcela.plusMonths(numeroParcela - parcelaAtual);
+            TransacaoRequest requestParcela = new TransacaoRequest(
+                    descricao,
+                    TipoTransacao.DESPESA,
+                    valorParcelaNormalizado,
+                    dataParcela,
+                    observacao,
+                    meioPagamento,
+                    contaId,
+                    categoriaId,
+                    null,
+                    null);
+
+            Transacao transacao = construirTransacao(
+                    usuario,
+                    perfilFinanceiro,
+                    conta,
+                    categoria,
+                    requestParcela,
+                    valorParcelaNormalizado,
+                    dataParcela,
+                    valorOriginal,
+                    false,
+                    null,
+                    quantidadeParcelas,
+                    numeroParcela,
+                    grupoParcelamentoId,
+                    List.of());
+
+            atualizarSaldoConta(conta, transacao.getValor(), transacao.getTipo());
+            contaRepository.save(conta);
+            criadas.add(transacaoRepository.save(transacao));
+        }
+
+        telegramFinancialSnapshotService.sincronizarUsuario(usuarioId);
+        return criadas;
     }
 
     @Transactional

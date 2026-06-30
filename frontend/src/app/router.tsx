@@ -4,6 +4,7 @@ import { Navigate, Outlet, createBrowserRouter } from "react-router-dom"
 import { useAuth } from "@/app/auth"
 import { AppShell } from "@/app/app-shell"
 import { PaginaConfiguracoes } from "@/features/configuracoes/pages/pagina-configuracoes"
+import { PaginaCartoes } from "@/features/contas/pages/pagina-cartoes"
 import { PaginaContas } from "@/features/contas/pages/pagina-contas"
 import { PaginaDashboard } from "@/features/dashboard/pages/pagina-dashboard"
 import { PaginaIa } from "@/features/ia/pages/pagina-ia"
@@ -83,6 +84,10 @@ export const router = createBrowserRouter([
           {
             path: "contas",
             element: <PaginaContas />,
+          },
+          {
+            path: "cartoes",
+            element: <PaginaCartoes />,
           },
           {
             path: "orcamentos",

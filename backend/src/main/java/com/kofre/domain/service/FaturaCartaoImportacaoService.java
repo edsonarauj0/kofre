@@ -1,6 +1,8 @@
 package com.kofre.domain.service;
 
 import com.kofre.application.dto.FaturaImportacaoDtos.AnaliseFaturaResponse;
+import com.kofre.application.dto.FaturaImportacaoDtos.HistoricoImportacaoItemResponse;
+import com.kofre.application.dto.FaturaImportacaoDtos.HistoricoImportacaoResponse;
 import com.kofre.application.dto.FaturaImportacaoDtos.ItemIgnoradoResponse;
 import com.kofre.application.dto.FaturaImportacaoDtos.ItemPreviewResponse;
 import com.kofre.application.dto.FaturaImportacaoDtos.ItemProcessarRequest;
@@ -10,6 +12,8 @@ import com.kofre.application.dto.FaturaImportacaoDtos.ResumoAnaliseResponse;
 import com.kofre.application.dto.TransacaoDtos.TransacaoRequest;
 import com.kofre.domain.model.Categoria;
 import com.kofre.domain.model.Conta;
+import com.kofre.domain.model.ImportacaoFaturaCartao;
+import com.kofre.domain.model.ImportacaoFaturaCartaoItem;
 import com.kofre.domain.model.PerfilFinanceiro;
 import com.kofre.domain.model.TipoCategoria;
 import com.kofre.domain.model.TipoDespesaCategoria;
@@ -18,6 +22,8 @@ import com.kofre.domain.model.Transacao;
 import com.kofre.domain.model.Usuario;
 import com.kofre.domain.repository.CategoriaRepository;
 import com.kofre.domain.repository.ContaRepository;
+import com.kofre.domain.repository.ImportacaoFaturaCartaoItemRepository;
+import com.kofre.domain.repository.ImportacaoFaturaCartaoRepository;
 import com.kofre.domain.repository.UsuarioRepository;
 import com.kofre.infrastructure.ai.GeminiFaturaClassifierClient;
 import com.kofre.infrastructure.ai.GeminiVisionFaturaClient;
@@ -82,12 +88,20 @@ public class FaturaCartaoImportacaoService {
     private static final Pattern TOTAL_NUBANK = Pattern.compile("(?i)total\\s+em\\s+[a-z]+\\s+de\\s+\\d{4}\\s*R\\$\\s*([0-9\\.,]+)");
     private static final Pattern TOTAL_ITAU = Pattern.compile("(?i)total\\s+(?:geral\\s+)?(?:das\\s+)?(?:compras|despesas)\\s*(?:R\\$)?\\s*([0-9\\.,]+)");
     private static final Pattern TOTAL_BRADESCO = Pattern.compile("(?i)total\\s+da\\s+fatura\\s+(?:atual|do\\s+m.s)\\s*(?:R\\$)?\\s*([0-9\\.,]+)");
+    private static final Pattern TOTAL_BRADESCO_PDF = Pattern.compile("(?i)total\\s+de\\s+fatura[\\s\\S]{0,20}?R\\$\\s*([0-9\\.,]+)");
+    private static final Pattern TOTAL_BRADESCO_EM_REAL = Pattern.compile("(?i)total\\s+da\\s+fatura\\s+em\\s+real\\s*(?:R\\$)?\\s*([0-9\\.,]+)");
     private static final Pattern TOTAL_BB = Pattern.compile("(?i)total\\s+(?:da\\s+)?nota\\s*(?:R\\$)?\\s*([0-9\\.,]+)");
     private static final Pattern TOTAL_VALOR_RS = Pattern.compile("(?i)(?:valor|total)\\s*R\\$\\s*([0-9]{1,3}(?:\\.\\d{3})*,\\d{2})");
     private static final Pattern PERIOD_PATTERN = Pattern.compile("Esta Fatura\\s*(\\d{2}/\\d{2}/\\d{2})\\s*a\\s*(\\d{2}/\\d{2}/\\d{2})");
     private static final Pattern CARD_FINAL_PATTERN = Pattern.compile("XXXX\\s+XXXX\\s+(\\d{4})");
     private static final Pattern TRANSACTION_LINE_PATTERN = Pattern.compile(
-            "^(?:\\d+\\s+)?(?<data>\\d{2}/\\d{2})\\s+(?<descricao>.+?)(?:\\s+(?<parcela>\\d{2}/\\d{2}))?\\s+(?<valor>-?\\d{1,3}(?:\\.\\d{3})*,\\d{2})$");
+            "^(?:\\d+\\s+)?(?<data>\\d{2}/\\d{2})\\s+(?<descricao>.+?)\\s+(?:R\\$\\s*)?(?<valor>-?\\d{1,3}(?:\\.\\d{3})*,\\d{2})(?<sinalNegativo>\\s+-)?$");
+    private static final Pattern INSTALLMENT_SUFFIX_PATTERN = Pattern.compile(
+            "(?i)^(?<descricao>.+?)(?:\\s+Parcela\\s+(?<atualExtenso>\\d{1,2})\\s+de\\s+(?<totalExtenso>\\d{1,2})|\\s*(?<atualCompacto>\\d{1,2})/(?<totalCompacto>\\d{1,2}))\\s*$");
+    private static final Pattern INSTALLMENT_INLINE_TEXT_PATTERN = Pattern.compile(
+            "(?i)\\bParcela\\s+(?<atual>\\d{1,2})\\s+de\\s+(?<total>\\d{1,2})\\b");
+    private static final Pattern INSTALLMENT_INLINE_COMPACT_PATTERN = Pattern.compile(
+            "(?<!\\d)(?<atual>\\d{1,2})/(?<total>\\d{1,2})(?!\\d)");
 
     private static final String FONTE_GEMINI_VISION = "gemini_vision";
     private static final String FONTE_PARSER_REGEX = "parser_regex";
@@ -95,6 +109,8 @@ public class FaturaCartaoImportacaoService {
     private final ContaRepository contaRepository;
     private final UsuarioRepository usuarioRepository;
     private final CategoriaRepository categoriaRepository;
+    private final ImportacaoFaturaCartaoRepository importacaoFaturaCartaoRepository;
+    private final ImportacaoFaturaCartaoItemRepository importacaoFaturaCartaoItemRepository;
     private final TransacaoService transacaoService;
     private final GeminiFaturaClassifierClient geminiFaturaClassifierClient;
     private final GeminiVisionFaturaClient geminiVisionFaturaClient;
@@ -113,6 +129,8 @@ public class FaturaCartaoImportacaoService {
 
         PerfilFinanceiro perfilFinanceiro = perfilFinanceiroService.resolver(usuarioId, perfilId);
         Conta conta = buscarConta(usuarioId, perfilFinanceiro.getId(), contaId);
+        Map<String, List<ImportacaoFaturaCartaoItem>> historicoPorFingerprint =
+                carregarHistoricoPorFingerprint(usuarioId, perfilFinanceiro.getId(), conta.getId());
 
         // Tenta Gemini Vision primeiro; fallback para parser de regex se não configurado ou em erro
         byte[] pdfBytes = obterBytesArquivo(arquivo);
@@ -129,12 +147,14 @@ public class FaturaCartaoImportacaoService {
             fonteExtracao = FONTE_PARSER_REGEX;
         }
 
+        FaturaParseResult parseResultSemDuplicados = removerItensJaImportados(parseResult, historicoPorFingerprint);
+
         List<Categoria> categorias = categoriaRepository.findByUsuarioIdAndPerfilFinanceiroIdAndExcluidoFalseOrderByNomeAsc(
                 usuarioId,
                 perfilFinanceiro.getId());
-        ClassificacaoResult classificacao = classificarItens(parseResult.itens(), categorias);
+        ClassificacaoResult classificacao = classificarItens(parseResultSemDuplicados.itens(), categorias);
 
-        List<ItemPreviewResponse> itensPreview = parseResult.itens().stream()
+        List<ItemPreviewResponse> itensPreview = parseResultSemDuplicados.itens().stream()
                 .map(item -> montarItemPreview(item, classificacao.sugestoesPorItem(), categorias))
                 .sorted(Comparator.comparing(ItemPreviewResponse::dataLancamento).thenComparing(ItemPreviewResponse::descricao))
                 .toList();
@@ -144,7 +164,7 @@ public class FaturaCartaoImportacaoService {
                 .map(ItemPreviewResponse::valor)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        BigDecimal valorIgnorado = parseResult.itensIgnorados().stream()
+        BigDecimal valorIgnorado = parseResultSemDuplicados.itensIgnorados().stream()
                 .map(FaturaIgnoredItem::valor)
                 .filter(Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -166,12 +186,12 @@ public class FaturaCartaoImportacaoService {
                 conta.getId().toString(),
                 conta.getNome(),
                 nomeArquivo,
-                parseResult.referencia(),
-                parseResult.cartaoFinal(),
-                parseResult.vencimento(),
-                parseResult.periodoInicio(),
-                parseResult.periodoFim(),
-                parseResult.totalFatura(),
+                parseResultSemDuplicados.referencia(),
+                parseResultSemDuplicados.cartaoFinal(),
+                parseResultSemDuplicados.vencimento(),
+                parseResultSemDuplicados.periodoInicio(),
+                parseResultSemDuplicados.periodoFim(),
+                parseResultSemDuplicados.totalFatura(),
                 valorSelecionado,
                 classificacao.provedor(),
                 fonteExtracao,
@@ -185,7 +205,7 @@ public class FaturaCartaoImportacaoService {
                         valorSelecionado,
                         valorIgnorado),
                 itensPreview,
-                parseResult.itensIgnorados().stream()
+                parseResultSemDuplicados.itensIgnorados().stream()
                         .map(item -> new ItemIgnoradoResponse(item.descricao(), item.valor(), item.secaoOrigem().name(), item.motivo()))
                         .toList());
     }
@@ -196,13 +216,21 @@ public class FaturaCartaoImportacaoService {
         Conta conta = buscarConta(usuarioId, perfilFinanceiro.getId(), request.contaId());
         Usuario usuario = usuarioRepository.findById(usuarioId)
                 .orElseThrow(() -> new RegraDeNegocioException("Usuário não encontrado"));
+        Map<String, List<ImportacaoFaturaCartaoItem>> historicoPorFingerprint =
+                carregarHistoricoPorFingerprint(usuarioId, perfilFinanceiro.getId(), conta.getId());
 
-        List<ItemProcessarRequest> selecionados = request.itens().stream()
+        List<ItemProcessarRequest> itensSelecionados = request.itens().stream()
                 .filter(item -> Boolean.TRUE.equals(item.selecionado()))
                 .toList();
+        List<ItemProcessarRequest> selecionados = itensSelecionados.stream()
+                .filter(item -> !consumirFingerprintImportado(historicoPorFingerprint, gerarFingerprintHistorico(item)))
+                .toList();
 
-        if (selecionados.isEmpty()) {
+        if (itensSelecionados.isEmpty()) {
             throw new RegraDeNegocioException("Selecione ao menos um lançamento para processar");
+        }
+        if (selecionados.isEmpty()) {
+            throw new RegraDeNegocioException("Todos os lançamentos selecionados já foram importados anteriormente para este cartão");
         }
 
         List<Categoria> categorias = new ArrayList<>(categoriaRepository.findByUsuarioIdAndPerfilFinanceiroIdAndExcluidoFalseOrderByNomeAsc(
@@ -211,6 +239,8 @@ public class FaturaCartaoImportacaoService {
         List<String> transacoesCriadasIds = new ArrayList<>();
         List<String> categoriasCriadasNomes = new ArrayList<>();
         BigDecimal valorTotal = BigDecimal.ZERO;
+        BigDecimal valorImportadoPdf = BigDecimal.ZERO;
+        List<HistoricoItemImportado> itensHistorico = new ArrayList<>();
 
         for (ItemProcessarRequest item : selecionados) {
             boolean categoriaJaExistiaPorNome = item.categoriaId() != null && !item.categoriaId().isBlank()
@@ -226,21 +256,54 @@ public class FaturaCartaoImportacaoService {
                 }
             }
 
-            Transacao transacao = transacaoService.criar(usuarioId, perfilId, new TransacaoRequest(
-                    montarDescricao(item),
-                    TipoTransacao.DESPESA,
-                    item.valor().setScale(2, RoundingMode.HALF_UP),
-                    item.dataLancamento(),
-                    montarObservacao(item, request.referencia(), request.cartaoFinal()),
-                    "CREDITO",
-                    conta.getId().toString(),
-                    categoria.getId().toString(),
-                    null,
-                    null));
+            String observacao = montarObservacao(item, request.referencia(), request.cartaoFinal());
+            List<Transacao> transacoesCriadas;
+            if (deveGerarParcelasFuturas(item)) {
+                transacoesCriadas = transacaoService.criarParcelamentoImportado(
+                        usuarioId,
+                        perfilId,
+                        conta.getId().toString(),
+                        categoria.getId().toString(),
+                        montarDescricaoBaseParcelada(item),
+                        item.valor().setScale(2, RoundingMode.HALF_UP),
+                        item.dataLancamento(),
+                        observacao,
+                        "CREDITO",
+                        item.parcelaAtual(),
+                        item.totalParcelas());
+            } else {
+                transacoesCriadas = List.of(transacaoService.criar(usuarioId, perfilId, new TransacaoRequest(
+                        montarDescricao(item),
+                        TipoTransacao.DESPESA,
+                        item.valor().setScale(2, RoundingMode.HALF_UP),
+                        item.dataLancamento(),
+                        observacao,
+                        "CREDITO",
+                        conta.getId().toString(),
+                        categoria.getId().toString(),
+                        null,
+                        null)));
+            }
 
-            transacoesCriadasIds.add(transacao.getId().toString());
-            valorTotal = valorTotal.add(item.valor());
+            transacoesCriadasIds.addAll(transacoesCriadas.stream()
+                    .map(transacao -> transacao.getId().toString())
+                    .toList());
+            valorTotal = valorTotal.add(transacoesCriadas.stream()
+                    .map(Transacao::getValor)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add));
+            valorImportadoPdf = valorImportadoPdf.add(item.valor());
+            itensHistorico.addAll(montarItensHistorico(item));
         }
+
+        registrarHistoricoImportacao(
+                usuario,
+                perfilFinanceiro,
+                conta,
+                request,
+                valorImportadoPdf,
+                selecionados.size(),
+                transacoesCriadasIds.size(),
+                itensHistorico);
 
         return new ProcessarFaturaResponse(
                 conta.getId().toString(),
@@ -253,12 +316,179 @@ public class FaturaCartaoImportacaoService {
                 transacoesCriadasIds);
     }
 
+    @Transactional(readOnly = true)
+    public List<HistoricoImportacaoResponse> listarHistorico(UUID usuarioId, String perfilId, String contaId) {
+        PerfilFinanceiro perfilFinanceiro = perfilFinanceiroService.resolver(usuarioId, perfilId);
+        Conta conta = buscarConta(usuarioId, perfilFinanceiro.getId(), contaId);
+
+        return importacaoFaturaCartaoRepository
+                .findTop12ByUsuarioIdAndPerfilFinanceiroIdAndContaIdAndExcluidoFalseOrderByCriadoEmDesc(
+                        usuarioId,
+                        perfilFinanceiro.getId(),
+                        conta.getId())
+                .stream()
+                .map(importacao -> new HistoricoImportacaoResponse(
+                        importacao.getId().toString(),
+                        conta.getId().toString(),
+                        conta.getNome(),
+                        importacao.getReferencia(),
+                        importacao.getCartaoFinal(),
+                        importacao.getNomeArquivo(),
+                        importacao.getVencimento(),
+                        importacao.getTotalFatura(),
+                        importacao.getValorImportadoPdf(),
+                        Optional.ofNullable(importacao.getTotalItensImportados()).orElse(0),
+                        Optional.ofNullable(importacao.getTotalLancamentosGerados()).orElse(0),
+                        importacao.getCriadoEm(),
+                        importacao.getItens().stream()
+                                .sorted(Comparator.comparing(ImportacaoFaturaCartaoItem::getDataReferencia)
+                                        .thenComparing(ImportacaoFaturaCartaoItem::getDescricao))
+                                .map(item -> new HistoricoImportacaoItemResponse(
+                                        item.getId().toString(),
+                                        item.getDescricao(),
+                                        item.getValor(),
+                                        item.getDataReferencia(),
+                                        item.getParcelaAtual(),
+                                        item.getTotalParcelas()))
+                                .toList()))
+                .toList();
+    }
+
     private Conta buscarConta(UUID usuarioId, UUID perfilFinanceiroId, String contaId) {
         return contaRepository.findByIdAndUsuarioIdAndPerfilFinanceiroIdAndExcluidoFalse(
                         UUID.fromString(contaId),
                         usuarioId,
                         perfilFinanceiroId)
                 .orElseThrow(() -> new RegraDeNegocioException("Conta ou cartão não encontrado"));
+    }
+
+    private Map<String, List<ImportacaoFaturaCartaoItem>> carregarHistoricoPorFingerprint(
+            UUID usuarioId,
+            UUID perfilFinanceiroId,
+            UUID contaId) {
+        return importacaoFaturaCartaoItemRepository
+                .listarHistoricoPorConta(usuarioId, perfilFinanceiroId, contaId)
+                .stream()
+                .collect(Collectors.groupingBy(
+                        ImportacaoFaturaCartaoItem::getFingerprint,
+                        LinkedHashMap::new,
+                        Collectors.toCollection(ArrayList::new)));
+    }
+
+    private FaturaParseResult removerItensJaImportados(
+            FaturaParseResult parseResult,
+            Map<String, List<ImportacaoFaturaCartaoItem>> historicoPorFingerprint) {
+        if (historicoPorFingerprint.isEmpty()) {
+            return parseResult;
+        }
+
+        List<FaturaLineItem> itensDisponiveis = new ArrayList<>();
+        List<FaturaIgnoredItem> itensIgnorados = new ArrayList<>(parseResult.itensIgnorados());
+
+        for (FaturaLineItem item : parseResult.itens()) {
+            String fingerprint = gerarFingerprintHistorico(item);
+            List<ImportacaoFaturaCartaoItem> historicos = historicoPorFingerprint.get(fingerprint);
+            if (historicos == null || historicos.isEmpty()) {
+                itensDisponiveis.add(item);
+                continue;
+            }
+
+            ImportacaoFaturaCartaoItem historico = historicos.remove(0);
+            itensIgnorados.add(new FaturaIgnoredItem(
+                    item.getDescricao(),
+                    item.getValor(),
+                    item.getSecaoOrigem(),
+                    "Lançamento já importado na fatura " + historico.getImportacao().getReferencia()));
+        }
+
+        return new FaturaParseResult(
+                parseResult.referencia(),
+                parseResult.cartaoFinal(),
+                parseResult.vencimento(),
+                parseResult.periodoInicio(),
+                parseResult.periodoFim(),
+                parseResult.totalFatura(),
+                itensDisponiveis,
+                itensIgnorados);
+    }
+
+    private boolean consumirFingerprintImportado(
+            Map<String, List<ImportacaoFaturaCartaoItem>> historicoPorFingerprint,
+            String fingerprint) {
+        List<ImportacaoFaturaCartaoItem> historicos = historicoPorFingerprint.get(fingerprint);
+        if (historicos == null || historicos.isEmpty()) {
+            return false;
+        }
+        historicos.remove(0);
+        return true;
+    }
+
+    private void registrarHistoricoImportacao(
+            Usuario usuario,
+            PerfilFinanceiro perfilFinanceiro,
+            Conta conta,
+            ProcessarFaturaRequest request,
+            BigDecimal valorImportadoPdf,
+            int totalItensImportados,
+            int totalLancamentosGerados,
+            List<HistoricoItemImportado> itensHistorico) {
+        ImportacaoFaturaCartao importacao = new ImportacaoFaturaCartao();
+        importacao.setReferencia(request.referencia());
+        importacao.setCartaoFinal(request.cartaoFinal());
+        importacao.setNomeArquivo(Optional.ofNullable(request.nomeArquivo()).filter(valor -> !valor.isBlank()).orElse("fatura.pdf"));
+        importacao.setVencimento(request.vencimento());
+        importacao.setTotalFatura(request.totalFatura());
+        importacao.setValorImportadoPdf(valorImportadoPdf.setScale(2, RoundingMode.HALF_UP));
+        importacao.setTotalItensImportados(totalItensImportados);
+        importacao.setTotalLancamentosGerados(totalLancamentosGerados);
+        importacao.setConta(conta);
+        importacao.setUsuario(usuario);
+        importacao.setPerfilFinanceiro(perfilFinanceiro);
+        ImportacaoFaturaCartao importacaoSalva = importacaoFaturaCartaoRepository.save(importacao);
+
+        List<ImportacaoFaturaCartaoItem> itens = itensHistorico.stream()
+                .map(item -> {
+                    ImportacaoFaturaCartaoItem entidade = new ImportacaoFaturaCartaoItem();
+                    entidade.setFingerprint(item.fingerprint());
+                    entidade.setDescricao(item.descricao());
+                    entidade.setValor(item.valor());
+                    entidade.setDataReferencia(item.dataReferencia());
+                    entidade.setParcelaAtual(item.parcelaAtual());
+                    entidade.setTotalParcelas(item.totalParcelas());
+                    entidade.setImportacao(importacaoSalva);
+                    return entidade;
+                })
+                .toList();
+        importacaoFaturaCartaoItemRepository.saveAll(itens);
+    }
+
+    private List<HistoricoItemImportado> montarItensHistorico(ItemProcessarRequest item) {
+        LocalDate dataReferencia = resolverDataReferenciaHistorico(item.dataCompraOriginal(), item.dataLancamento());
+        if (item.parcelaAtual() != null
+                && item.totalParcelas() != null
+                && item.totalParcelas() > 1
+                && item.parcelaAtual() >= 1
+                && item.parcelaAtual() <= item.totalParcelas()) {
+            List<HistoricoItemImportado> itens = new ArrayList<>();
+            for (int numeroParcela = item.parcelaAtual(); numeroParcela <= item.totalParcelas(); numeroParcela++) {
+                itens.add(new HistoricoItemImportado(
+                        gerarFingerprintHistorico(item.descricao(), item.valor(), dataReferencia, numeroParcela, item.totalParcelas()),
+                        item.descricao().trim(),
+                        item.valor().setScale(2, RoundingMode.HALF_UP),
+                        dataReferencia,
+                        numeroParcela,
+                        item.totalParcelas()));
+            }
+            return itens;
+        }
+
+        return List.of(new HistoricoItemImportado(
+                gerarFingerprintHistorico(item.descricao(), item.valor(), dataReferencia, null, null),
+                item.descricao().trim(),
+                item.valor().setScale(2, RoundingMode.HALF_UP),
+                dataReferencia,
+                null,
+                null));
     }
 
     /** Exposto para diagnóstico via endpoint de debug. */
@@ -322,10 +552,12 @@ public class FaturaCartaoImportacaoService {
 
             InvoiceSection secao = parsearSecao(itemVision.secao());
             BigDecimal valor = BigDecimal.valueOf(itemVision.valor()).abs().setScale(2, RoundingMode.HALF_UP);
+            InstallmentDetails parcela = extrairDetalhesParcela(itemVision.descricao());
+            String descricaoNormalizada = parcela.descricaoLimpa();
 
-            if (secao == InvoiceSection.CREDITOS || itemVision.valor() < 0) {
+            if (secao == InvoiceSection.CREDITOS || itemVision.valor() < 0 || isPagamentoOuCredito(descricaoNormalizada)) {
                 ignorados.add(new FaturaIgnoredItem(
-                        itemVision.descricao().trim(),
+                        descricaoNormalizada,
                         valor,
                         InvoiceSection.CREDITOS,
                         "Pagamento ou crédito identificado e mantido fora da importação automática"));
@@ -339,17 +571,19 @@ public class FaturaCartaoImportacaoService {
 
             FaturaLineItem item = new FaturaLineItem();
             item.setId(UUID.randomUUID().toString());
-            item.setDescricao(itemVision.descricao().trim().replaceAll("\\s{2,}", " "));
+            item.setDescricao(descricaoNormalizada);
             item.setValor(valor);
             item.setDataCompraOriginal(dataCompra);
             item.setDataLancamento(dataLancamento);
             item.setSecaoOrigem(secao == InvoiceSection.NENHUMA ? InvoiceSection.DESPESAS : secao);
-            item.setParcelaAtual(itemVision.parcelaAtual());
-            item.setTotalParcelas(itemVision.totalParcelas());
+            Integer parcelaAtual = itemVision.parcelaAtual() != null ? itemVision.parcelaAtual() : parcela.parcelaAtual();
+            Integer totalParcelas = itemVision.totalParcelas() != null ? itemVision.totalParcelas() : parcela.totalParcelas();
+            item.setParcelaAtual(parcelaAtual);
+            item.setTotalParcelas(totalParcelas);
             item.setTipoParcelamento(
                     secao == InvoiceSection.PARCELAMENTOS
                             ? InstallmentKind.PARCELADA_EXTERNA
-                            : itemVision.parcelaAtual() != null && itemVision.totalParcelas() != null
+                            : parcelaAtual != null && totalParcelas != null
                                     ? InstallmentKind.PARCELADA_EXTERNA
                                     : InstallmentKind.AVISTA);
             if (secao == InvoiceSection.PARCELAMENTOS && dataCompra != null) {
@@ -421,6 +655,8 @@ public class FaturaCartaoImportacaoService {
                 .or(() -> extrairValorOpcional(texto, TOTAL_NUBANK))
                 .or(() -> extrairValorOpcional(texto, TOTAL_ITAU))
                 .or(() -> extrairValorOpcional(texto, TOTAL_BRADESCO))
+                .or(() -> extrairValorOpcional(texto, TOTAL_BRADESCO_PDF))
+                .or(() -> extrairValorOpcional(texto, TOTAL_BRADESCO_EM_REAL))
                 .or(() -> extrairValorOpcional(texto, TOTAL_BB))
                 .or(() -> extrairValorOpcional(texto, TOTAL_VALOR_RS));
         // totalFatura será calculado como fallback após extração dos itens caso não encontrado
@@ -476,29 +712,40 @@ public class FaturaCartaoImportacaoService {
                 continue;
             }
 
-            Matcher matcher = TRANSACTION_LINE_PATTERN.matcher(linha);
-            if (!matcher.matches()) {
+            TransactionMatch transactionMatch = casarTransacao(linhas, indice);
+            if (transactionMatch == null) {
                 continue;
             }
+            Matcher matcher = transactionMatch.matcher();
+            int linhasConsumidas = transactionMatch.linhasConsumidas();
 
-            String descricao = matcher.group("descricao").trim().replaceAll("\\s{2,}", " ");
-            String parcela = matcher.group("parcela");
+            String descricaoBruta = matcher.group("descricao").trim().replaceAll("\\s{2,}", " ");
             BigDecimal valor = parseValor(matcher.group("valor"));
-
-            Integer parcelaAtual = null;
-            Integer totalParcelas = null;
-            if (parcela != null && !parcela.isBlank()) {
-                String[] partes = parcela.split("/");
-                parcelaAtual = Integer.parseInt(partes[0]);
-                totalParcelas = Integer.parseInt(partes[1]);
+            if (matcher.group("sinalNegativo") != null && valor.signum() > 0) {
+                valor = valor.negate();
             }
+            InstallmentDetails parcela = extrairDetalhesParcela(descricaoBruta);
+            if (parcela.parcelaAtual() == null
+                    && indice + linhasConsumidas + 1 < linhas.size()
+                    && isLinhaSomenteParcela(linhas.get(indice + linhasConsumidas + 1))) {
+                InstallmentDetails parcelaComLinhaSeguinte = extrairDetalhesParcela(
+                        descricaoBruta + " " + linhas.get(indice + linhasConsumidas + 1).trim());
+                if (parcelaComLinhaSeguinte.parcelaAtual() != null && parcelaComLinhaSeguinte.totalParcelas() != null) {
+                    parcela = parcelaComLinhaSeguinte;
+                    linhasConsumidas++;
+                }
+            }
+            indice += linhasConsumidas;
+            String descricao = parcela.descricaoLimpa();
+            Integer parcelaAtual = parcela.parcelaAtual();
+            Integer totalParcelas = parcela.totalParcelas();
 
             LocalDate dataCompra = inferirData(matcher.group("data"), periodoInicio, periodoFim, secaoAtual);
             LocalDate dataLancamento = secaoAtual == InvoiceSection.PARCELAMENTOS
                     ? Optional.ofNullable(periodoFim).orElse(vencimento)
                     : dataCompra;
 
-            if (secaoAtual == InvoiceSection.CREDITOS || valor.signum() < 0) {
+            if (secaoAtual == InvoiceSection.CREDITOS || valor.signum() < 0 || isPagamentoOuCredito(descricao)) {
                 ignorados.add(new FaturaIgnoredItem(
                         descricao,
                         valor.abs(),
@@ -551,11 +798,58 @@ public class FaturaCartaoImportacaoService {
 
     private int encontrarInicioDetalhamento(List<String> linhas) {
         for (int indice = 0; indice < linhas.size(); indice++) {
-            if (linhas.get(indice).startsWith("Detalhamento da Fatura")) {
+            if (linhas.get(indice).startsWith("Detalhamento da Fatura")
+                    || linhas.get(indice).equalsIgnoreCase("Lançamentos")) {
                 return indice;
             }
         }
         return 0;
+    }
+
+    private TransactionMatch casarTransacao(List<String> linhas, int indice) {
+        String linhaAtual = linhas.get(indice).replace('\u00A0', ' ').trim();
+        Matcher matcherDireto = TRANSACTION_LINE_PATTERN.matcher(linhaAtual);
+        if (matcherDireto.matches()) {
+            return new TransactionMatch(matcherDireto, 0);
+        }
+
+        if (indice + 1 >= linhas.size()) {
+            return null;
+        }
+
+        String linhaCombinada = combinarLinhasQuebradas(linhaAtual, linhas.get(indice + 1));
+        Matcher matcherComUmaLinha = TRANSACTION_LINE_PATTERN.matcher(linhaCombinada);
+        if (matcherComUmaLinha.matches()) {
+            return new TransactionMatch(matcherComUmaLinha, 1);
+        }
+
+        if (indice + 2 >= linhas.size()) {
+            return null;
+        }
+
+        String linhaComDuasQuebras = combinarLinhasQuebradas(linhaCombinada, linhas.get(indice + 2));
+        Matcher matcherComDuasLinhas = TRANSACTION_LINE_PATTERN.matcher(linhaComDuasQuebras);
+        if (matcherComDuasLinhas.matches()) {
+            return new TransactionMatch(matcherComDuasLinhas, 2);
+        }
+
+        return null;
+    }
+
+    private String combinarLinhasQuebradas(String atual, String proxima) {
+        String linhaAtual = atual.replace('\u00A0', ' ').trim();
+        String proximaLinha = proxima.replace('\u00A0', ' ').trim();
+
+        if (linhaAtual.matches(".*\\d{1,2}/\\d$")
+                && proximaLinha.matches("^\\d{1,2}$")) {
+            return linhaAtual + proximaLinha;
+        }
+
+        return linhaAtual + " " + proximaLinha;
+    }
+
+    private boolean isLinhaSomenteParcela(String linha) {
+        return linha != null && linha.trim().matches("^\\d{1,2}/\\d{1,2}$");
     }
 
     private boolean deveIgnorarLinha(String linha) {
@@ -841,11 +1135,38 @@ public class FaturaCartaoImportacaoService {
         return (item.descricao().trim() + " " + sufixo).trim();
     }
 
+    private boolean deveGerarParcelasFuturas(ItemProcessarRequest item) {
+        return item.parcelaAtual() != null
+                && item.totalParcelas() != null
+                && item.totalParcelas() > 1
+                && item.parcelaAtual() >= 1
+                && item.parcelaAtual() <= item.totalParcelas();
+    }
+
+    private String montarDescricaoBaseParcelada(ItemProcessarRequest item) {
+        String descricao = Optional.ofNullable(item.descricao()).orElse("").trim();
+        if (descricao.isBlank()) {
+            return descricao;
+        }
+
+        if (item.parcelaAtual() != null && item.totalParcelas() != null) {
+            String sufixoAtual = "%02d/%02d".formatted(item.parcelaAtual(), item.totalParcelas());
+            if (descricao.endsWith(sufixoAtual)) {
+                return descricao.substring(0, descricao.length() - sufixoAtual.length()).trim();
+            }
+        }
+
+        return descricao.replaceFirst("\\s+\\d{1,2}/\\d{1,2}$", "").trim();
+    }
+
     private String montarObservacao(ItemProcessarRequest item, String referencia, String cartaoFinal) {
         List<String> partes = new ArrayList<>();
         partes.add("Importado da fatura " + referencia);
         if (cartaoFinal != null && !cartaoFinal.isBlank()) {
             partes.add("Cartão final " + cartaoFinal);
+        }
+        if (item.parcelaAtual() != null && item.totalParcelas() != null) {
+            partes.add("Parcela " + item.parcelaAtual() + "/" + item.totalParcelas());
         }
         if (item.secaoOrigem() != null && !item.secaoOrigem().isBlank()) {
             partes.add("Seção " + item.secaoOrigem());
@@ -867,6 +1188,131 @@ public class FaturaCartaoImportacaoService {
             return adicional;
         }
         return textoBase + " | " + adicional;
+    }
+
+    private InstallmentDetails extrairDetalhesParcela(String descricao) {
+        if (descricao == null) {
+            return new InstallmentDetails("", null, null);
+        }
+
+        String normalizada = descricao.trim().replaceAll("\\s{2,}", " ");
+        Matcher matcher = INSTALLMENT_SUFFIX_PATTERN.matcher(normalizada);
+        if (matcher.matches()) {
+            Integer parcelaAtual = parseInteiroOpcional(
+                    firstNonBlank(matcher.group("atualExtenso"), matcher.group("atualCompacto")));
+            Integer totalParcelas = parseInteiroOpcional(
+                    firstNonBlank(matcher.group("totalExtenso"), matcher.group("totalCompacto")));
+
+            if (isParcelaValida(parcelaAtual, totalParcelas)) {
+                return new InstallmentDetails(
+                        matcher.group("descricao").trim(),
+                        parcelaAtual,
+                        totalParcelas);
+            }
+        }
+
+        Matcher matcherExtenso = INSTALLMENT_INLINE_TEXT_PATTERN.matcher(normalizada);
+        if (matcherExtenso.find()) {
+            Integer parcelaAtual = parseInteiroOpcional(matcherExtenso.group("atual"));
+            Integer totalParcelas = parseInteiroOpcional(matcherExtenso.group("total"));
+            if (isParcelaValida(parcelaAtual, totalParcelas)) {
+                return new InstallmentDetails(
+                        removerTrechoParcela(normalizada, matcherExtenso.start(), matcherExtenso.end()),
+                        parcelaAtual,
+                        totalParcelas);
+            }
+        }
+
+        Matcher matcherCompacto = INSTALLMENT_INLINE_COMPACT_PATTERN.matcher(normalizada);
+        while (matcherCompacto.find()) {
+            Integer parcelaAtual = parseInteiroOpcional(matcherCompacto.group("atual"));
+            Integer totalParcelas = parseInteiroOpcional(matcherCompacto.group("total"));
+            if (isParcelaValida(parcelaAtual, totalParcelas)) {
+                return new InstallmentDetails(
+                        removerTrechoParcela(normalizada, matcherCompacto.start(), matcherCompacto.end()),
+                        parcelaAtual,
+                        totalParcelas);
+            }
+        }
+
+        return new InstallmentDetails(normalizada, null, null);
+    }
+
+    private boolean isParcelaValida(Integer parcelaAtual, Integer totalParcelas) {
+        return parcelaAtual != null
+                && totalParcelas != null
+                && parcelaAtual >= 1
+                && totalParcelas > 1
+                && parcelaAtual <= totalParcelas;
+    }
+
+    private String removerTrechoParcela(String descricao, int inicio, int fim) {
+        String descricaoSemParcela = (descricao.substring(0, inicio) + " " + descricao.substring(fim))
+                .replaceAll("\\s{2,}", " ")
+                .trim();
+        return descricaoSemParcela.replaceAll("\\s+([,.;:\\-])", "$1").trim();
+    }
+
+    private Integer parseInteiroOpcional(String valor) {
+        if (valor == null || valor.isBlank()) {
+            return null;
+        }
+        return Integer.parseInt(valor);
+    }
+
+    private String firstNonBlank(String... valores) {
+        for (String valor : valores) {
+            if (valor != null && !valor.isBlank()) {
+                return valor;
+            }
+        }
+        return null;
+    }
+
+    private boolean isPagamentoOuCredito(String descricao) {
+        String normalizada = normalizar(descricao);
+        return normalizada.startsWith("pagamento da fatura")
+                || normalizada.startsWith("pagamento ")
+                || normalizada.contains(" credito devolvido");
+    }
+
+    private String gerarFingerprintHistorico(FaturaLineItem item) {
+        return gerarFingerprintHistorico(
+                item.getDescricao(),
+                item.getValor(),
+                resolverDataReferenciaHistorico(item.getDataCompraOriginal(), item.getDataLancamento()),
+                item.getParcelaAtual(),
+                item.getTotalParcelas());
+    }
+
+    private String gerarFingerprintHistorico(ItemProcessarRequest item) {
+        return gerarFingerprintHistorico(
+                item.descricao(),
+                item.valor(),
+                resolverDataReferenciaHistorico(item.dataCompraOriginal(), item.dataLancamento()),
+                item.parcelaAtual(),
+                item.totalParcelas());
+    }
+
+    private String gerarFingerprintHistorico(
+            String descricao,
+            BigDecimal valor,
+            LocalDate dataReferencia,
+            Integer parcelaAtual,
+            Integer totalParcelas) {
+        BigDecimal valorNormalizado = Optional.ofNullable(valor)
+                .orElse(BigDecimal.ZERO)
+                .setScale(2, RoundingMode.HALF_UP);
+        String descricaoNormalizada = normalizar(Optional.ofNullable(descricao).orElse(""));
+        String dataTexto = Optional.ofNullable(dataReferencia).map(LocalDate::toString).orElse("");
+        String parcelaTexto = parcelaAtual != null && totalParcelas != null
+                ? parcelaAtual + "/" + totalParcelas
+                : "avista";
+        return String.join("|", descricaoNormalizada, valorNormalizado.toPlainString(), dataTexto, parcelaTexto);
+    }
+
+    private LocalDate resolverDataReferenciaHistorico(LocalDate dataCompraOriginal, LocalDate dataLancamento) {
+        return Optional.ofNullable(dataCompraOriginal).orElse(dataLancamento);
     }
 
     private BigDecimal parseValor(String texto) {
@@ -916,6 +1362,26 @@ public class FaturaCartaoImportacaoService {
     private record ClassificacaoResult(
             Map<String, SugestaoCategoria> sugestoesPorItem,
             String provedor) {
+    }
+
+    private record InstallmentDetails(
+            String descricaoLimpa,
+            Integer parcelaAtual,
+            Integer totalParcelas) {
+    }
+
+    private record HistoricoItemImportado(
+            String fingerprint,
+            String descricao,
+            BigDecimal valor,
+            LocalDate dataReferencia,
+            Integer parcelaAtual,
+            Integer totalParcelas) {
+    }
+
+    private record TransactionMatch(
+            Matcher matcher,
+            int linhasConsumidas) {
     }
 
     private enum InvoiceSection {
