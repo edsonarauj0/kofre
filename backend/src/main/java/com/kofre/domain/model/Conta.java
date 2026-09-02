@@ -31,6 +31,9 @@ public class Conta extends EntidadeAuditavel {
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal saldoAtual = BigDecimal.ZERO;
 
+    @Column(name = "limite_credito", precision = 19, scale = 2)
+    private BigDecimal limiteCredito;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "usuario_id", nullable = false)
     private Usuario usuario;

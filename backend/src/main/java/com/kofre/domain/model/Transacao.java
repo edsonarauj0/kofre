@@ -44,9 +44,28 @@ public class Transacao extends EntidadeAuditavel {
 
     private String observacao;
 
+    @Column(nullable = false)
+    private Boolean recorrente = false;
+
     /** Meio de pagamento utilizado: DEBITO, CREDITO, BOLETO ou PIX */
     @Column(name = "meio_pagamento", length = 20)
     private String meioPagamento;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status_pagamento", nullable = false, length = 20)
+    private StatusPagamentoTransacao statusPagamento = StatusPagamentoTransacao.PAGO;
+
+    @Column(name = "data_vencimento")
+    private LocalDate dataVencimento;
+
+    @Column(name = "dia_recorrencia_mensal")
+    private Integer diaRecorrenciaMensal;
+
+    @Column(name = "data_agendamento_pagamento")
+    private LocalDate dataAgendamentoPagamento;
+
+    @Column(name = "data_pagamento")
+    private LocalDate dataPagamento;
 
     @Column(nullable = false)
     private Boolean compartilhada = false;
@@ -69,6 +88,10 @@ public class Transacao extends EntidadeAuditavel {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "conta_id", nullable = false)
     private Conta conta;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "conta_pagamento_id")
+    private Conta contaPagamento;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "categoria_id", nullable = false)

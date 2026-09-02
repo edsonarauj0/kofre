@@ -2,6 +2,7 @@ package com.kofre.interfaces.rest;
 
 import com.kofre.application.dto.TransacaoDtos.TransacaoRequest;
 import com.kofre.application.dto.TransacaoDtos.TransacaoResponse;
+import com.kofre.application.dto.TransacaoDtos.StatusPagamentoUpdateRequest;
 import com.kofre.application.mapper.TransacaoMapper;
 import com.kofre.domain.service.TransacaoService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -13,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -61,6 +63,20 @@ public class TransacaoController extends BaseController {
             @RequestBody @Valid TransacaoRequest request) {
         return transacaoMapper.toResponse(
                 transacaoService.atualizar(obterUsuarioId(authentication), perfilId, java.util.UUID.fromString(transacaoId), request));
+    }
+
+    @PatchMapping("/{transacaoId}/status-pagamento")
+    @Operation(summary = "Atualizar apenas o status financeiro da transação")
+    public TransacaoResponse atualizarStatusPagamento(
+            Authentication authentication,
+            @RequestHeader(value = "X-Kofre-Perfil-Id", required = false) String perfilId,
+            @PathVariable String transacaoId,
+            @RequestBody @Valid StatusPagamentoUpdateRequest request) {
+        return transacaoMapper.toResponse(transacaoService.atualizarStatusPagamento(
+                obterUsuarioId(authentication),
+                perfilId,
+                java.util.UUID.fromString(transacaoId),
+                request));
     }
 
     @DeleteMapping("/{transacaoId}")

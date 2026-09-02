@@ -1,6 +1,9 @@
 package com.kofre.application.dto;
 
 import com.kofre.domain.model.TipoTransacao;
+import com.kofre.domain.model.StatusPagamentoTransacao;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -19,16 +22,24 @@ public final class TransacaoDtos {
             @NotNull BigDecimal valor,
             @NotNull LocalDate dataLancamento,
             String observacao,
+            Boolean recorrente,
             String meioPagamento,
             @NotBlank String contaId,
             @NotBlank String categoriaId,
             Integer quantidadeParcelas,
-            List<TransacaoDivisaoRequest> divisoes) {
+            List<TransacaoDivisaoRequest> divisoes,
+            StatusPagamentoTransacao statusPagamento,
+            LocalDate dataVencimento,
+            LocalDate dataAgendamentoPagamento,
+            LocalDate dataPagamento,
+            String contaPagamentoId,
+            @Min(1) @Max(31) Integer diaRecorrenciaMensal) {
     }
 
     public record TransacaoDivisaoRequest(
             String nome,
-            @NotNull BigDecimal valor,
+            BigDecimal valor,
+            BigDecimal percentual,
             String perfilId) {
     }
 
@@ -40,9 +51,16 @@ public final class TransacaoDtos {
             BigDecimal valorOriginal,
             LocalDate dataLancamento,
             String observacao,
+            Boolean recorrente,
             String meioPagamento,
             String contaId,
+            String contaPagamentoId,
             String categoriaId,
+            StatusPagamentoTransacao statusPagamento,
+            LocalDate dataVencimento,
+            Integer diaRecorrenciaMensal,
+            LocalDate dataAgendamentoPagamento,
+            LocalDate dataPagamento,
             Boolean compartilhada,
             String grupoCompartilhamentoId,
             Boolean parcelada,
@@ -56,7 +74,15 @@ public final class TransacaoDtos {
             String id,
             String nome,
             BigDecimal valor,
+            BigDecimal percentual,
             String perfilId,
             String perfilNome) {
+    }
+
+    public record StatusPagamentoUpdateRequest(
+            @NotNull StatusPagamentoTransacao statusPagamento,
+            LocalDate dataAgendamentoPagamento,
+            LocalDate dataPagamento,
+            String contaPagamentoId) {
     }
 }

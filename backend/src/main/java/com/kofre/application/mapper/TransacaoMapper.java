@@ -12,6 +12,7 @@ public interface TransacaoMapper {
 
     @Mapping(target = "id", expression = "java(transacao.getId().toString())")
     @Mapping(target = "contaId", expression = "java(transacao.getConta().getId().toString())")
+    @Mapping(target = "contaPagamentoId", expression = "java(transacao.getContaPagamento() != null ? transacao.getContaPagamento().getId().toString() : null)")
     @Mapping(target = "categoriaId", expression = "java(transacao.getCategoria().getId().toString())")
     @Mapping(target = "grupoCompartilhamentoId", expression = "java(transacao.getGrupoCompartilhamentoId() != null ? transacao.getGrupoCompartilhamentoId().toString() : null)")
     @Mapping(target = "grupoParcelamentoId", expression = "java(transacao.getGrupoParcelamentoId() != null ? transacao.getGrupoParcelamentoId().toString() : null)")

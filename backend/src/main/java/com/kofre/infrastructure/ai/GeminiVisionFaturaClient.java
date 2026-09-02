@@ -52,6 +52,7 @@ public class GeminiVisionFaturaClient {
             - vencimento no formato dd/MM/yyyy.
             - totalFatura é o total da fatura (valor a pagar). Se não encontrar, some os itens de DESPESAS e PARCELAMENTOS.
             - Não inclua linhas de cabeçalho, subtotais ou rodapé como itens.
+            - Não inclua itens da seção "Compras parceladas - próximas faturas" ou qualquer projeção de ciclos futuros.
             - Se um campo não existir, use null.
             """;
 

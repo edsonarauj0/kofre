@@ -13,4 +13,11 @@ public interface ImportacaoFaturaCartaoRepository extends JpaRepository<Importac
             UUID usuarioId,
             UUID perfilFinanceiroId,
             UUID contaId);
+
+    @EntityGraph(attributePaths = {"itens"})
+    List<ImportacaoFaturaCartao> findByUsuarioIdAndPerfilFinanceiroIdAndContaIdAndReferenciaAndExcluidoFalse(
+            UUID usuarioId,
+            UUID perfilFinanceiroId,
+            UUID contaId,
+            String referencia);
 }

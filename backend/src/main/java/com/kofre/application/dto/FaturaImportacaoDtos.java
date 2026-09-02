@@ -112,12 +112,14 @@ public final class FaturaImportacaoDtos {
             LocalDate dataCompraOriginal,
             String categoriaId,
             String categoriaNome,
+            Boolean categoriaNova,
             String grupoCategoria,
             String tipoDespesaCategoria,
             String secaoOrigem,
             String tipoParcelamento,
             Integer parcelaAtual,
             Integer totalParcelas,
+            @Valid List<TransacaoDtos.TransacaoDivisaoRequest> divisoes,
             Boolean selecionado,
             String observacao) {
     }

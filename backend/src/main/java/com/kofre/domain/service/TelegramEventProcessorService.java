@@ -223,9 +223,16 @@ public class TelegramEventProcessorService {
                     valorParcela,
                     dataBase.plusMonths(numeroParcela - 1L),
                     observacao,
+                    false,
                     null,
                     alvo.getConta().getId().toString(),
                     categoria.getId().toString(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
                     null,
                     null);
 
@@ -339,9 +346,16 @@ public class TelegramEventProcessorService {
                     valorParcela,
                     dataBase.plusMonths(indice - 1L),
                     observacaoParcela,
+                    false,
                     null,
                     conta.getId().toString(),
                     categoria.getId().toString(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
                     null,
                     null);
 

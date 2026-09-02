@@ -4,8 +4,7 @@ import com.kofre.application.dto.ContaDtos.ContaRequest;
 import com.kofre.application.dto.ContaDtos.ContaUpdateRequest;
 import com.kofre.domain.model.Conta;
 import com.kofre.domain.model.PerfilFinanceiro;
-import com.kofre.domain.model.TipoTransacao;
-import com.kofre.domain.model.Transacao;
+import com.kofre.domain.model.TipoConta;
 import com.kofre.domain.model.Usuario;
 import com.kofre.domain.repository.ContaRepository;
 import com.kofre.domain.repository.TransacaoRepository;
@@ -28,6 +27,7 @@ public class ContaService {
     private final TransacaoRepository transacaoRepository;
     private final UsuarioRepository usuarioRepository;
     private final PerfilFinanceiroService perfilFinanceiroService;
+    private final SaldoTransacaoCalculator saldoTransacaoCalculator;
 
     @Transactional
     public List<Conta> listar(UUID usuarioId, String perfilId) {
@@ -40,10 +40,10 @@ public class ContaService {
         Map<UUID, BigDecimal> saldosPorConta = transacaoRepository
                 .findByUsuarioIdAndPerfilFinanceiroIdAndExcluidoFalse(usuarioId, perfilFinanceiro.getId())
                 .stream()
-                .filter(t -> t.getConta() != null)
+                .flatMap(transacao -> saldoTransacaoCalculator.calcularImpactosPorConta(transacao).entrySet().stream())
                 .collect(Collectors.groupingBy(
-                        t -> t.getConta().getId(),
-                        Collectors.reducing(BigDecimal.ZERO, this::valorLiquido, BigDecimal::add)));
+                        Map.Entry::getKey,
+                        Collectors.reducing(BigDecimal.ZERO, Map.Entry::getValue, BigDecimal::add)));
 
         boolean algumSaldoAlterado = false;
         for (Conta conta : contas) {
@@ -72,6 +72,7 @@ public class ContaService {
         conta.setTipo(request.tipo());
         conta.setInstituicao(request.instituicao());
         conta.setSaldoAtual(request.saldoAtual());
+        conta.setLimiteCredito(normalizarLimiteCredito(request.tipo(), request.limiteCredito()));
         conta.setDiaFechamento(request.diaFechamento());
         conta.setDiaVencimento(request.diaVencimento());
         conta.setUsuario(usuario);
@@ -91,6 +92,7 @@ public class ContaService {
         conta.setNome(request.nome());
         conta.setInstituicao(request.instituicao());
         conta.setSaldoAtual(request.saldoAtual());
+        conta.setLimiteCredito(normalizarLimiteCredito(conta.getTipo(), request.limiteCredito()));
         conta.setDiaFechamento(request.diaFechamento());
         conta.setDiaVencimento(request.diaVencimento());
         return contaRepository.save(conta);
@@ -120,17 +122,19 @@ public class ContaService {
         BigDecimal saldoRecalculado = transacaoRepository
                 .findByUsuarioIdAndPerfilFinanceiroIdAndExcluidoFalse(usuarioId, perfilFinanceiro.getId())
                 .stream()
-                .filter(t -> t.getConta() != null && t.getConta().getId().equals(contaId))
-                .map(this::valorLiquido)
+                .flatMap(transacao -> saldoTransacaoCalculator.calcularImpactosPorConta(transacao).entrySet().stream())
+                .filter(entry -> entry.getKey().equals(contaId))
+                .map(Map.Entry::getValue)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         conta.setSaldoAtual(saldoRecalculado);
         return contaRepository.save(conta);
     }
 
-    private BigDecimal valorLiquido(Transacao t) {
-        return t.getTipo() == TipoTransacao.RECEITA
-                ? t.getValor()
-                : t.getValor().negate();
+    private BigDecimal normalizarLimiteCredito(TipoConta tipoConta, BigDecimal limiteCredito) {
+        if (tipoConta != TipoConta.CARTAO_CREDITO) {
+            return null;
+        }
+        return limiteCredito;
     }
 }

@@ -22,6 +22,9 @@ public class TransacaoDivisao extends EntidadeAuditavel {
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal valor;
 
+    @Column(precision = 5, scale = 2)
+    private BigDecimal percentual;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "transacao_id", nullable = false)
     private Transacao transacao;

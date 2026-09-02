@@ -15,6 +15,7 @@ public final class ContaDtos {
             @NotNull TipoConta tipo,
             @NotBlank String instituicao,
             @NotNull BigDecimal saldoAtual,
+            BigDecimal limiteCredito,
             Integer diaFechamento,
             Integer diaVencimento) {
     }
@@ -23,6 +24,7 @@ public final class ContaDtos {
             @NotBlank String nome,
             @NotBlank String instituicao,
             @NotNull BigDecimal saldoAtual,
+            BigDecimal limiteCredito,
             Integer diaFechamento,
             Integer diaVencimento) {
     }
@@ -33,6 +35,7 @@ public final class ContaDtos {
             TipoConta tipo,
             String instituicao,
             BigDecimal saldoAtual,
+            BigDecimal limiteCredito,
             Integer diaFechamento,
             Integer diaVencimento) {
     }
