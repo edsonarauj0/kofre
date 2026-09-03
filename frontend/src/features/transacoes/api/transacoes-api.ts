@@ -152,16 +152,46 @@ export async function excluirGrupoCategoriaApi(grupoAtual: string) {
   await http.delete(`/categorias/grupos/${encodeURIComponent(grupoAtual)}`)
 }
 
+export const TRANSACOES_CACHE_KEY = "@kofre/transacoes_cache"
+
+export function limparCacheTransacoes() {
+  if (typeof window !== "undefined") {
+    localStorage.removeItem(TRANSACOES_CACHE_KEY)
+  }
+}
+
 export async function listarTransacoesApi(
   categorias: CategoriaApi[],
   contas: { id: string; nome: string; tipo?: string; instituicao?: string }[]
 ) {
+  if (typeof window !== "undefined") {
+    const cached = localStorage.getItem(TRANSACOES_CACHE_KEY)
+    if (cached) {
+      try {
+        const data = JSON.parse(cached) as TransacaoResponseApi[]
+        return data.map((item) => mapearTransacao(item, categorias, contas))
+      } catch (e) {
+        console.error("Falha ao ler cache", e)
+      }
+    }
+  }
+
   const { data } = await http.get<TransacaoResponseApi[]>("/transacoes")
+  
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(TRANSACOES_CACHE_KEY, JSON.stringify(data))
+    } catch (e) {
+      console.warn("Falha ao salvar cache (espaço?)", e)
+    }
+  }
+  
   return data.map((item) => mapearTransacao(item, categorias, contas))
 }
 
 export async function criarTransacaoApi(payload: CriarTransacaoRequest) {
   const { data } = await http.post<TransacaoResponseApi>("/transacoes", payload)
+  limparCacheTransacoes()
   return data
 }
 
@@ -170,9 +200,11 @@ export async function atualizarTransacaoApi(
   payload: CriarTransacaoRequest
 ) {
   const { data } = await http.put<TransacaoResponseApi>(`/transacoes/${transacaoId}`, payload)
+  limparCacheTransacoes()
   return data
 }
 
 export async function excluirTransacaoApi(transacaoId: string) {
   await http.delete(`/transacoes/${transacaoId}`)
+  limparCacheTransacoes()
 }

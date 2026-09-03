@@ -132,3 +132,12 @@ export async function listarHistoricoImportacaoFaturaApi(contaId: string) {
 
   return data
 }
+
+export async function excluirImportacaoFaturaApi(importacaoId: string) {
+  await garantirCsrfCookie()
+
+  const { data } = await http.delete(`/faturas-cartao/historico/${importacaoId}`)
+  
+  limparCacheTransacoes()
+  return data
+}
