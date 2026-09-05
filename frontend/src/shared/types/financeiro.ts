@@ -8,6 +8,7 @@ export type TipoConta =
   | "cripto"
 
 export type MeioPagamento = "DEBITO" | "CREDITO" | "BOLETO" | "PIX"
+export type StatusPagamentoTransacao = "PENDENTE" | "AGENDADO" | "PAGO"
 
 export type StatusMeta = "no-prazo" | "atencao" | "concluida"
 
@@ -33,6 +34,7 @@ export interface Conta {
   tipo: TipoConta
   instituicao: string
   saldoAtual: number
+  limiteCredito?: number | null
   variacaoMensal: number
   diaFechamento?: number | null
   diaVencimento?: number | null
@@ -67,7 +69,13 @@ export interface Transacao {
   categoriaGrupo?: string
   valorOriginal?: number | null
   meioPagamento?: MeioPagamento | null
+  statusPagamento?: StatusPagamentoTransacao | null
+  dataVencimento?: string | null
+  diaRecorrenciaMensal?: number | null
+  dataAgendamentoPagamento?: string | null
+  dataPagamento?: string | null
   compartilhada?: boolean
+  contaPagamentoId?: string | null
   grupoCompartilhamentoId?: string | null
   parcelada?: boolean
   parcelaNumero?: number | null
@@ -77,6 +85,7 @@ export interface Transacao {
     id: string
     nome: string
     valor: number
+    percentual?: number | null
     perfilId?: string | null
     perfilNome?: string | null
   }>

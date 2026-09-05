@@ -1,0 +1,433 @@
+--- PAGE 1 ---
+Resumo da fatura
+Olá, Edson! A sua fatura chegou!
+Total da sua fatura
+R$ 2.570,22
+Este é o valor que você precisa pagar nesse mês
+Limite de crédito total
+R$ 11.350,00
+Data de Vencimento
+20/06/2026
+Pagamento mínimo: R$ 1.333,45
+O pagamento mínimo é o valor que você precisa pagar nesse mês para não ficar em atraso com a fatura.
+A diferença será cobrada com juros e impostos na próxima fatura.
+Encargos em caso de pagamento mínimo desta fatura
+Pagamento mínimo: R$ 1.333,45
+Encargos rotativos 17,90% am
+IOF diário 0,246% am
+IOF adicional 0,380% am
+Em caso de pagamento mínimo o valor financiado será:
+Valor total financiado R$ 1.236,77
+Total a pagar em encargos e IOF do
+rotativo R$ 239,51
+Total a pagar R$ 1.476,28
+Pagamento via Boleto
+Caso o pagamento da fatura seja feito via boleto, o prazo para
+reconhecimento do pagamento e liberação do limite é de até 3 dias úteis.
+07790.00116 01001.305208 01921.397772 2 00000000000000
+AUTENTICAÇÃO MECÂNICA FICHA DE COMPENSAÇÃO
+Pagamento via Pix
+Faça o pagamento pela conta do Inter ou via
+Pix. Escaneie o QR Code abaixo para pagar a
+fatura. Seu limite será liberado em até 24h.
+
+
+--- PAGE 2 ---
+EDSON ALVES DO CARMO ARAUJO
+2306****5795 20/06/2026 R$ 2.570,22
+Precisa de uma força para pagar a fatura deste mês?
+Confira as opções de parcelamento disponíveis pra você.
+Parcelamento Total
+1 + 2 de R$ 962,53 R$ 2.887,59
+1 + 3 de R$ 763,77 R$ 3.055,08
+1 + 4 de R$ 645,68 R$ 3.228,40
+1 + 5 de R$ 567,90 R$ 3.407,40
+1 + 6 de R$ 513,15 R$ 3.592,05
+1 + 7 de R$ 472,78 R$ 3.782,24
+Parcelamento Total
+1 + 8 de R$ 441,98 R$ 3.977,82
+1 + 9 de R$ 417,87 R$ 4.178,70
+1 + 10 de R$ 398,61 R$ 4.384,71
+1 + 11 de R$ 382,97 R$ 4.595,64
+1 + 12 de R$ 370,11 R$ 4.811,43
+O IOF e juros, com Taxa Efetiva Mensal de 11,90% am e Taxa Efetiva Anual de 285,44% aa já estão incluídas no valor total
+do parcelamento, podendo as taxas serem menores a depender do perfil do cliente disponíveis.
+Caso opte pelo parcelamento, é importante saber:
+É necessário realizar um pagamento único, correspondendo exatamente ao valor da parcela desejada, até a data de
+vencimento.
+Após a data de vencimento, você poderá visualizar o parcelamento contratado em nosso aplicativo.
+Não será possível receber os pontos Loop correspondentes à fatura parcelada.
+Caso tenha Débito Automático ativo, será preciso desabilitá-lo em até 1 dia útil antes do vencimento da fatura e cancelar
+o próximo agendamento programado.
+Você pode acessar sua fatura no Super App e fazer uma simulação em "Parcelar fatura".
+Para mais detalhes sobre o parcelamento e encargos envolvidos, clique aqui.
+DESPESAS DO MÊS
+R$ 2.816,91
+Essa é a soma de todas as suas
+despesas durante esse mês.
+VALOR ANTECIPADO
+R$ 246,69
+Esse é o valor que você antecipou no
+mês passado.
+FATURA ATUAL
+R$ 2.570,22
+Esse é o valor que você precisa pagar
+nesse mês
+Descritivo detalhado
+Despesas do mês R$ 2.816,91
+Valor total de juros e encargos R$ 722,56
+Valor antecipado R$ 246,69
+Fatura atual R$ 2.570,22
+
+--- PAGE 3 ---
+EDSON ALVES DO CARMO ARAUJO
+2306****5795 20/06/2026 R$ 2.570,22
+Despesas da fatura
+CARTÃO 2306****5795
+Data Movimentação Beneficiário Valor
+20 de mai. 2026 DEB AUT PARCIAL - + R$ 246,70
+22 de mai. 2026 PARCELA NEGOC AMIGAVEL (Parcela 01 de 09)
+Principal (R$ 294,02) + Juros (R$ 393,61)
+- R$ 687,63
+22 de mai. 2026 VALOR NEGOC AMIGAVEL - + R$ 3.975,85
+22 de mai. 2026 PG ENT NEGOC AMIGAVEL - + R$ 549,00
+23 de mai. 2026 IOF CREDITO PARCELADO - R$ 105,08
+12 de jun. 2026 MULTA POR ATRASO - R$ 85,56
+12 de jun. 2026 ROTATIVO SALDO FINANCIA - R$ 4,12
+13 de jun. 2026 ENCARGOS ROTATIVO - R$ 47,73
+13 de jun. 2026 IOF - R$ 16,97
+13 de jun. 2026 JUROS DE MORA - R$ 2,81
+Total CARTÃO 2306****5795 R$ 949,90
+CARTÃO 2306****2787
+Data Movimentação Beneficiário Valor
+21 de set. 2025 GRUPO CASAS BAHIA S.A (Parcela 09 de 12) - R$ 153,42
+14 de out. 2025 PICPAY*EDSON ALVES D (Parcela 08 de 12) - R$ 185,83
+
+--- PAGE 4 ---
+EDSON ALVES DO CARMO ARAUJO
+2306****5795 20/06/2026 R$ 2.570,22
+Despesas da fatura
+CARTÃO 2306****2787
+Data Movimentação Beneficiário Valor
+08 de nov. 2025 PICPAY*ELITECASHBACK (Parcela 08 de 12) - R$ 50,61
+16 de nov. 2025 PICPAY*BANCOVOTORANT (Parcela 07 de 10) - R$ 92,34
+16 de nov. 2025 PICPAY*EDSON ALVES D (Parcela 07 de 08) - R$ 32,08
+16 de nov. 2025 PICPAY*ITAUUNIBANCOH (Parcela 07 de 12) - R$ 61,78
+01 de dez. 2025 PICPAY*CIAPIRATINING (Parcela 07 de 10) - R$ 31,47
+26 de dez. 2025 PARCELAMENTO DE COMPRA (Parcela 06 de 06)
+Principal (R$ 12,73) + Juros (R$ 0,89)
+INTER R$ 13,62
+26 de dez. 2025 PARCELAMENTO DE COMPRA (Parcela 06 de 06)
+Principal (R$ 16,62) + Juros (R$ 1,16)
+INTER R$ 17,78
+28 de dez. 2025 PARCELAMENTO DE COMPRA (Parcela 06 de 06)
+Principal (R$ 11,96) + Juros (R$ 0,83)
+INTER R$ 12,79
+28 de dez. 2025 PARCELAMENTO DE COMPRA (Parcela 06 de 07)
+Principal (R$ 13,71) + Juros (R$ 1,98)
+INTER R$ 15,69
+05 de jan. 2026 PICPAY*EDSON ALVES D (Parcela 06 de 12) - R$ 40,17
+14 de jan. 2026 M C MAR SV (Parcela 05 de 07) - R$ 357,14
+
+--- PAGE 5 ---
+EDSON ALVES DO CARMO ARAUJO
+2306****5795 20/06/2026 R$ 2.570,22
+Despesas da fatura
+CARTÃO 2306****2787
+Data Movimentação Beneficiário Valor
+20 de fev. 2026 PICPAY*EDSON ALVES D (Parcela 04 de 12) - R$ 57,32
+28 de fev. 2026 PIX CRED PARCELADO (Parcela 04 de 04)
+Principal (R$ 28,49) + Juros (R$ 2,71)
+HUGO PEREIRA R$ 31,20
+03 de mar. 2026 SHOPEE *StoreKLM (Parcela 04 de 12) - R$ 26,18
+07 de mar. 2026 SHOPEE *RBLUMER (Parcela 04 de 12) - R$ 26,49
+13 de mar. 2026 SHOPEE *MTECOMIMPORTS (Parcela 03 de 07) - R$ 5,12
+13 de mar. 2026 SHOPEE *LEROIZHOMEDECO (Parcela 03 de 09) - R$ 5,01
+14 de mar. 2026 I DE S TORRES (Parcela 03 de 03) - R$ 36,66
+17 de mar. 2026 PICPAY*EDSON ALVES D (Parcela 03 de 12) - R$ 32,41
+21 de mar. 2026 PICPAY*EDSON ALVES D (Parcela 03 de 06) - R$ 25,33
+23 de mar. 2026 Shopee*TANG COMERCIO L (Parcela 03 de 12) - R$ 22,85
+06 de abr. 2026 PARCELAMENTO DE COMPRA (Parcela 03 de 03)
+Principal (R$ 36,11) + Juros (R$ 2,53)
+INTER R$ 38,64
+
+--- PAGE 6 ---
+EDSON ALVES DO CARMO ARAUJO
+2306****5795 20/06/2026 R$ 2.570,22
+Despesas da fatura
+CARTÃO 2306****2787
+Data Movimentação Beneficiário Valor
+06 de abr. 2026 PARCELAMENTO DE COMPRA (Parcela 03 de 06)
+Principal (R$ 26,39) + Juros (R$ 8,19)
+INTER R$ 34,58
+06 de abr. 2026 PARCELAMENTO DE COMPRA (Parcela 03 de 07)
+Principal (R$ 63,96) + Juros (R$ 25,71)
+INTER R$ 89,67
+06 de abr. 2026 PARCELAMENTO DE COMPRA (Parcela 03 de 04)
+Principal (R$ 55,84) + Juros (R$ 8,08)
+INTER R$ 63,92
+22 de abr. 2026 PIX CRED PARCELADO (Parcela 02 de 02)
+Principal (R$ 20,29) + Juros (R$ 2,34)
+BOLERIA R$ 22,63
+25 de abr. 2026 PIX CRED PARCELADO (Parcela 02 de 02)
+Principal (R$ 5,27) + Juros (R$ 0,60)
+ULA BRUNO MARQ R$ 5,87
+26 de abr. 2026 007 - SP SAO VICENTE (Parcela 02 de 04) - R$ 46,49
+03 de mai. 2026 PIX CRED PARCELADO (Parcela 02 de 04)
+Principal (R$ 13,11) + Juros (R$ 5,06)
+AULO BALDUINO R$ 18,17
+09 de mai. 2026 PARCELAMENTO DE COMPRA (Parcela 02 de 02)
+Principal (R$ 44,32) + Juros (R$ 3,10)
+INTER R$ 47,42
+27 de mai. 2026 OPENAI *CHATGPT SUBSCR - R$ 99,90
+28 de mai. 2026 IOF INTERNACIONAL - R$ 3,50
+
+--- PAGE 7 ---
+EDSON ALVES DO CARMO ARAUJO
+2306****5795 20/06/2026 R$ 2.570,22
+Despesas da fatura
+CARTÃO 2306****2787
+Data Movimentação Beneficiário Valor
+05 de jun. 2026 TOTALPASS - R$ 62,93
+Total CARTÃO 2306****2787 R$ 1.867,01
+
+--- PAGE 8 ---
+EDSON ALVES DO CARMO ARAUJO
+2306****5795 20/06/2026 R$ 2.570,22
+Limite de crédito total:
+R$ 11.350,00
+Os valores dos limites são referentes ao valor
+utilizado e disponível no momento de fechamento
+da fatura.
+Utilizado:
+R$ 13.320,12
+Disponível:
+R$ -1.970,12
+Como está distribuído o seu limite de crédito por
+produto?
+Pix no crédito
+Utilizado:
+R$ 96,04
+Disponível:
+R$ -168,52
+Boleto no crédito
+Utilizado:
+R$ 0,00
+Disponível:
+R$ -72,48
+Saque
+Utilizado:
+R$ 0,00
+Disponível:
+R$ -72,48
+Próxima fatura
+Data de corte: 13/07/2026
+Essas são as compras parceladas realizadas até o
+fechamento da fatura atual, e que farão parte da sua
+próxima fatura:
+Movimentação Valor
+GRUPO CASAS BAHIA S.A (Parcela 10 de
+12) R$ 153,42
+PICPAY*EDSON ALVES D (Parcela 09 de
+12) R$ 185,83
+PICPAY*ELITECASHBACK (Parcela 09 de
+12) R$ 50,61
+PICPAY*BANCOVOTORANT (Parcela 08
+de 10) R$ 92,34
+PICPAY*EDSON ALVES D (Parcela 08 de
+08) R$ 32,08
+PICPAY*ITAUUNIBANCOH (Parcela 08 de
+12) R$ 61,78
+PICPAY*CIAPIRATINING (Parcela 08 de 10) R$ 31,47
+PARC PARCELAMEN INTER (Parcela 07 de
+07) R$ 15,71
+PICPAY*EDSON ALVES D (Parcela 07 de
+12) R$ 40,17
+M C MAR SV (Parcela 06 de 07) R$ 357,14
+PICPAY*EDSON ALVES D (Parcela 05 de
+12) R$ 57,32
+SHOPEE *StoreKLM (Parcela 05 de 12) R$ 26,18
+SHOPEE *RBLUMER (Parcela 05 de 12) R$ 26,49
+SHOPEE *MTECOMIMPORTS (Parcela 04
+de 07) R$ 5,12
+SHOPEE *LEROIZHOMEDECO (Parcela 04
+de 09) R$ 5,01
+PICPAY*EDSON ALVES D (Parcela 04 de
+12) R$ 32,41
+Fale com a gente
+Capitais e regiões metropolitanas: 3003 4070
+Demais localidades: 0800 940 0007
+Ouvidoria: 0800 940 7772
+SAC: 0800 940 9999
+Fale com a gente pelo chat, no nosso Super App, ou
+acesse: www.bancointer.com.br
+Deficiência de fala e audição:
+https://inter.co/atendimento-em-libras/
+
+--- PAGE 9 ---
+EDSON ALVES DO CARMO ARAUJO
+2306****5795 20/06/2026 R$ 2.570,22
+Movimentação Valor
+PICPAY*EDSON ALVES D (Parcela 04 de
+06) R$ 25,33
+Shopee*TANG COMERCIO L (Parcela 04
+de 12) R$ 22,85
+PARC PARCELAMEN INTER (Parcela 04 de
+06) R$ 34,58
+PARC PARCELAMEN INTER (Parcela 04 de
+07) R$ 89,67
+PARC PARCELAMEN INTER (Parcela 04 de
+04) R$ 63,91
+007 - SP SAO VICENTE (Parcela 03 de
+04) R$ 46,49
+PIX CRED PARC JOAO PAUL (Parcela 03
+de 04) R$ 18,17
+PARCELA NEGOC AMIGAVEL (Parcela 02
+de 09) R$ 687,63
+Saldo total de compras parceladas R$ 2.161,71
+Saldo demais compras parceladas R$ 8.588,19
+Saldo em aberto total R$ 10.749,90
+Fale com a gente
+Capitais e regiões metropolitanas: 3003 4070
+Demais localidades: 0800 940 0007
+Ouvidoria: 0800 940 7772
+SAC: 0800 940 9999
+Fale com a gente pelo chat, no nosso Super App, ou
+acesse: www.bancointer.com.br
+Deficiência de fala e audição:
+https://inter.co/atendimento-em-libras/
+
+--- PAGE 10 ---
+EDSON ALVES DO CARMO ARAUJO
+2306****5795 20/06/2026 R$ 2.570,22
+1. Pagamento total
+Esta é a melhor escolha! Com o pagamento total você quita todo o saldo da sua fatura, libera o mesmo valor no seu limite
+de crédito e não há cobrança de juros.
+Você ainda pode colocar sua fatura em débito automático na sua conta digital. Assim, você não precisa se preocupar com o
+pagamento, que é realizado de forma automática no valor total da fatura e dia de vencimento.
+É importante lembrar: com o débito automático, é preciso ter o saldo adequado em conta no dia vencimento da fatura, para
+que o débito do valor seja realizado.
+2. Pagamento parcial
+Nesta opção, o pagamento realizado deve ser igual ou acima do pagamento mínimo. O saldo restante da sua fatura será
+carregado para o próximo mês e sofrerá cobrança de encargos financeiros juros, pois você estará financiando o valor pelo
+crédito rotativo.
+Se você preferir pagar sua fatura com mais tranquilidade, as opções de parcelamento do saldo podem ser mais adequadas
+à sua capacidade financeira de pagamento. Para parcelar sua fatura, escolha uma das opções oferecidas e pague o valor
+exato da parcela, incluindo os centavos, até a data do vencimento.
+As opções de planos de parcelamento incluem apenas o valor total da fatura que está sendo parcelada. Possíveis
+transações futuras serão lançadas normalmente em suas próximas faturas, compondo um novo valor a pagar.
+Lembre-se: o valor total do plano escolhido irá impactar seu limite de crédito. À medida que as parcelas forem quitadas, o
+valor proporcional será liberado para sua utilização. Se você tem o pagamento em Débito Automático (DA) ativo e quer
+aderir ao parcelamento da fatura, é preciso desabilitar o DA em até 1 dia útil antes do vencimento da fatura. Também é
+necessário cancelar o próximo agendamento programado do DA.
+Desativando o Débito Automático da fatura
+No Super App, acesse a área de Cartões, vá em Configurações, clique em Débito Automático em Conta e em Desativar
+Débito Automático.
+Cancelando o Agendamento
+No o Super App, acesse o menu Agendamentos, selecione o próximo pagamento agendado da fatura e deslize para
+cancelar.
+Lembre-se: ao desativar o débito automático, você deixará de receber pontos no Inter Loop pelo uso do seu cartão de
+crédito.
+3. Ausência de pagamento, pagamento abaixo do valor mínimo da fatura e pagamento em
+atraso
+Nestas situações, você estará inadimplente e seu cartão será bloqueado até a normalização do pagamento.
+O saldo não pago será carregado para o próximo mês e acrescidos de i) IOF e juros remuneratórios, ii) multa de atraso de
+2% sobre o saldo não pago e iii) juros moratórios de 1% ao mês, capitalizados diariamente a partir da data de vencimento
+até a data de pagamento.
+De acordo com a Resolução nº 4.549/2017 do Banco Central do Brasil saldo devedor não pode utilizar o crédito rotativo por
+mais de 30 dias.
+Caso isto ocorra, o parcelamento é realizado automaticamente em até 15 parcelas, com a aplicação de juros remuneratórios.
+O parcelamento compulsório é fundamental para garantir as suas condições de crédito. O valor do plano do parcelamento
+compulsório irá impactar seu limite de crédito e, à medida que as parcelas forem quitadas, o valor proporcional será
+liberado para sua utilização.
+Você pode realizar a quitação total do saldo parcelado compulsoriamente a qualquer momento. Basta entrar em contato por
+meio dos nossos Canais de Relacionamento e solicitar a antecipação do plano para quitação.
+
+--- PAGE 11 ---
+EDSON ALVES DO CARMO ARAUJO
+2306****5795 20/06/2026 R$ 2.570,22
+Encargos financeiros
+Encargos Taxa
+Encargos rotativos 17,90% am
+Encargos Máximo Próximo Período 19,00% am
+Juros de Parcelamento de Fatura 12,90% am
+Multa por Atraso 2,00% am
+Juros de mora 1,00% am
+IOF de Financiamento 0,626% sobre o valor da transação
+IOF Internacional 3,50% am
+Atenção: Caso o pagamento realizado seja menor que o valor total dessa fatura, a fatura do próximo mês virá com juros e encargos, calculados sobre a
+diferença entre o valor total e o valor pago.
+Faça um Pix. Use esse QR Code para pagar sua fatura.
+Seu limite será liberado em até 24h.
+AGÊNCIA / CEDENTE
+00001/00000027
+ESPÉCIE
+R$
+VALOR DO DOCUMENTO
+2.570,22
+VENCIMENTO
+20/06/2026
+MORA / MULTA
+VALOR COBRADO
+NOSSO NÚMERO
+00192139777
+Nº DOCUMENTO
+101/47
+AV BARBACENA 1219 STO
+AGOSTINHO 30190131
+BELO HORIZONTE / MG
+AUTENTICAÇÃO MECÂNICA
+077-9 07790.00116 01001.305208 01921.397772 2 00000000000000
+LOCAL DE PAGAMENTO
+PAGAVEL EM QUALQUER BANCO, MESMO APOS O VENCIMENTO
+VENCIMENTO
+20/06/2026
+BENEFICIÁRIO BANCO INTER S/A CNPJ: 00.416.968\0001-01
+AV BARBACENA 1219 STO AGOSTINHO 30190131
+AGÊNCIA / CEDENTE
+00001/00000027
+DATA DOCUMENTO
+13/06/2026
+Nº DOCUMENTO
+46493894883
+ESPÉCIE DOC.
+OUTROS
+ACEITE
+N
+DATA PROCESSAMENTO
+13/06/2026
+NOSSO NÚMERO
+00192139777
+USO DO BANCO CARTEIRA
+001
+ESPÉCIE
+R$
+QUANTIDADE DE
+MOEDA
+VALOR DE MOEDA VALOR DO DOCUMENTO
+2.570,22
+INSTRUÇÕES: (Todas as informações deste boleto são de responsabilidade do beneficiário).
+Os encargos sobre o pagamento em atraso constarão na próxima fatura mensal.
+Utilize esta ficha de compensação caso deseje quitar ou pagar parcialmente o saldo
+devedor do seu Cartão Inter.
+SR. CAIXA FAVOR NÃO ACEITAR PAGAMENTO EM CHEQUE
+DESCONTO / ABATIMENTO
+OUTRAS DEDUÇÕES
+MORA / MULTA
+OUTROS ACRÉSCIMOS
+VALOR COBRADO
+2.570,22
+PAGADOR
+Uniprime
+EDSON ALVES DO CARMO ARAUJO
+ALAMEDA JOSE NUNES TEIXEIRA
+286
+VILA SANTO ANTONIO
+11432340 GUARUJA SP
+AUTENTICAÇÃO MECÂNICA
+FICHA DE COMPENSAÇÃO
+Caso o pagamento da fatura seja feito em outra
+instituição financeira, o prazo para
+reconhecimento do pagamento e liberação do
+limite é de até 3 dias úteis.
+

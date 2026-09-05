@@ -5,8 +5,10 @@ import { z } from "zod"
 import { useState } from "react"
 import { Link, Navigate } from "react-router-dom"
 import { IconLock, IconMail, IconUser } from "@tabler/icons-react"
+import { signInWithEmailAndPassword } from "firebase/auth"
 
-import { cadastroApi, loginApi } from "@/features/autenticacao/api/autenticacao-api"
+import { cadastroApi } from "@/features/autenticacao/api/autenticacao-api"
+import { auth } from "@/shared/lib/firebase"
 import { useAuth } from "@/app/auth"
 import { Button } from "@/components/ui/button"
 import {
@@ -43,9 +45,6 @@ export function PaginaCadastro() {
   const cadastroMutation = useMutation({
     mutationFn: cadastroApi,
   })
-  const loginMutation = useMutation({
-    mutationFn: loginApi,
-  })
   const {
     register,
     handleSubmit,
@@ -63,17 +62,18 @@ export function PaginaCadastro() {
     setMensagemErro(null)
 
     try {
+      // 1. Backend cria o usuário no Firebase Auth + perfil no Firestore
       await cadastroMutation.mutateAsync({
         nome: valores.nome,
         email: valores.email,
         senha: valores.senha,
       })
 
-      await loginMutation.mutateAsync({
-        email: valores.email,
-        senha: valores.senha,
-      })
+      // 2. Faz login via Firebase Auth com as credenciais recém-criadas
+      await signInWithEmailAndPassword(auth, valores.email, valores.senha)
 
+      // 3. Firebase onAuthStateChanged carrega o perfil automaticamente,
+      //    mas chamamos entrar() como confirmação explícita.
       await entrar()
     } catch (erro) {
       const campos = extrairCamposErroApi(erro)
@@ -81,11 +81,9 @@ export function PaginaCadastro() {
       if (campos?.nome) {
         setError("nome", { message: campos.nome })
       }
-
       if (campos?.email) {
         setError("email", { message: campos.email })
       }
-
       if (campos?.senha) {
         setError("senha", { message: campos.senha })
       }

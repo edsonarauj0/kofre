@@ -41,7 +41,7 @@ export function LogoBanco({
   const logo = (
     <div
       className={cn(
-        "inline-flex shrink-0 items-center justify-center overflow-hidden border bg-background font-semibold tracking-wide",
+        "inline-flex shrink-0 items-center justify-center rounded-sm overflow-hidden border bg-background font-semibold tracking-wide",
         classesPorTamanho[tamanho],
         className
       )}
@@ -56,7 +56,7 @@ export function LogoBanco({
         <img
           src={banco.logoPath}
           alt={`${nome} logo`}
-          className="size-full object-contain p-1"
+          className="size-full object-contain rounded-sm"
           loading="lazy"
           onError={() => setFalhouCarregamento(true)}
         />

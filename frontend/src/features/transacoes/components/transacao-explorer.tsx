@@ -31,6 +31,7 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { CurrencyInput } from "@/components/ui/currency-input"
 import {
   Dialog,
   DialogContent,
@@ -68,8 +69,17 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 import { LogoBanco } from "@/shared/components/logo-banco"
-import { formatarData, formatarMoeda, obterSimboloMoeda } from "@/shared/lib/formatadores"
-import type { TipoConta, Transacao } from "@/shared/types/financeiro"
+import {
+  formatarData,
+  formatarMoeda,
+  formatarNumeroDecimalFormulario,
+  obterSimboloMoeda,
+  parseValorDigitado,
+} from "@/shared/lib/formatadores"
+import type {
+  TipoConta,
+  Transacao,
+} from "@/shared/types/financeiro"
 
 type OpcaoMeio = { valor: string; rotulo: string }
 
@@ -105,17 +115,35 @@ const rotulosMeioPagamento: Record<string, string> = {
   PIX: "Pix",
 }
 
+function obterHojeIsoLocal() {
+  const agora = new Date()
+  const ano = agora.getFullYear()
+  const mes = String(agora.getMonth() + 1).padStart(2, "0")
+  const dia = String(agora.getDate()).padStart(2, "0")
+  return `${ano}-${mes}-${dia}`
+}
+
 const schemaEdicao = z.object({
   descricao: z.string().min(3, "Informe uma descricao valida"),
   tipo: z.enum(["RECEITA", "DESPESA", "TRANSFERENCIA"]),
   valor: z
     .string()
     .min(1, "Informe um valor")
-    .refine((valor) => Number(valor) > 0, "Informe um valor maior que zero"),
+    .refine(
+      (valor) => parseValorDigitado(valor) > 0,
+      "Informe um valor maior que zero"
+    ),
   dataLancamento: z.string().min(1, "Informe a data do lancamento"),
   categoriaId: z.string().min(1, "Selecione uma categoria"),
   contaId: z.string().min(1, "Selecione uma conta"),
   meioPagamento: z.string().optional(),
+  recorrente: z.boolean(),
+  statusPagamento: z.enum(["PENDENTE", "AGENDADO", "PAGO"]),
+  dataVencimento: z.string().optional(),
+  diaRecorrenciaMensal: z.string().optional(),
+  dataAgendamentoPagamento: z.string().optional(),
+  dataPagamento: z.string().optional(),
+  contaPagamentoId: z.string().optional(),
   observacao: z.string().max(240, "Use no maximo 240 caracteres").optional(),
   parcelada: z.boolean(),
   quantidadeParcelas: z.string(),
@@ -125,6 +153,7 @@ const schemaEdicao = z.object({
       modo: z.enum(["perfil", "externo"]),
       perfilId: z.string().optional(),
       nome: z.string().optional(),
+      percentual: z.string().optional(),
       valor: z.string().optional(),
     })
   ),
@@ -146,6 +175,21 @@ function obterDataLocal(dataIso: string) {
   return new Date(ano ?? 0, (mes ?? 1) - 1, dia ?? 1)
 }
 
+function ajustarDataParaDiaDoMes(dataIso: string, diaMes: string) {
+  const dia = Number(diaMes)
+  if (!dataIso || !Number.isInteger(dia) || dia < 1 || dia > 31) {
+    return dataIso
+  }
+
+  const dataBase = obterDataLocal(dataIso)
+  const ultimoDia = new Date(dataBase.getFullYear(), dataBase.getMonth() + 1, 0).getDate()
+  dataBase.setDate(Math.min(dia, ultimoDia))
+  const ano = dataBase.getFullYear()
+  const mes = String(dataBase.getMonth() + 1).padStart(2, "0")
+  const diaNormalizado = String(dataBase.getDate()).padStart(2, "0")
+  return `${ano}-${mes}-${diaNormalizado}`
+}
+
 function obterDataPorExtenso(dataIso: string) {
   return new Intl.DateTimeFormat("pt-BR", {
     weekday: "long",
@@ -153,6 +197,48 @@ function obterDataPorExtenso(dataIso: string) {
     month: "long",
     year: "numeric",
   }).format(obterDataLocal(dataIso))
+}
+
+function statusEstaVencido(transacao: Transacao | null) {
+  if (!transacao || transacao.statusPagamento === "PAGO" || !transacao.dataVencimento) {
+    return false
+  }
+  return obterDataLocal(transacao.dataVencimento).getTime() < obterDataLocal(obterHojeIsoLocal()).getTime()
+}
+
+function obterRotuloStatusPagamento(transacao: Transacao | null) {
+  if (!transacao) {
+    return "Pago"
+  }
+  if (statusEstaVencido(transacao)) {
+    return transacao.tipo === "receita" ? "A receber vencida" : "Vencida"
+  }
+  switch (transacao.statusPagamento) {
+    case "AGENDADO":
+      return transacao.tipo === "receita" ? "Recebimento agendado" : "Pagamento agendado"
+    case "PENDENTE":
+      return transacao.tipo === "receita" ? "A receber" : "A pagar"
+    case "PAGO":
+    default:
+      return transacao.tipo === "receita" ? "Recebido" : "Pago"
+  }
+}
+
+function obterVariantStatusPagamento(
+  transacao: Transacao | null
+): React.ComponentProps<typeof Badge>["variant"] {
+  if (statusEstaVencido(transacao)) {
+    return "destructive"
+  }
+  switch (transacao?.statusPagamento) {
+    case "AGENDADO":
+      return "warning"
+    case "PENDENTE":
+      return "outline"
+    case "PAGO":
+    default:
+      return "success"
+  }
 }
 
 function obterRotuloConta(tipo?: TipoConta) {
@@ -202,6 +288,10 @@ function corValorTransacao(transacao: Transacao | null) {
 }
 
 function parseNumeroMoeda(valor: string) {
+  return parseValorDigitado(valor)
+}
+
+function parseNumeroPercentual(valor: string) {
   return Number(valor.replace(",", "."))
 }
 
@@ -209,11 +299,68 @@ function arredondarMoeda(valor: number) {
   return Math.round(valor * 100) / 100
 }
 
+function distribuirValoresPorPercentual(valorTotal: number, percentuais: number[]) {
+  const totalCentavos = Math.round(valorTotal * 100)
+  const candidatos = percentuais.map((percentual, indice) => {
+    const valorBrutoCentavos = (totalCentavos * percentual) / 100
+    const valorBase = Math.floor(valorBrutoCentavos)
+    return {
+      indice,
+      valorBase,
+      fracao: valorBrutoCentavos - valorBase,
+    }
+  })
+
+  const totalBase = candidatos.reduce((total, candidato) => total + candidato.valorBase, 0)
+  const centavosRestantes = totalCentavos - totalBase
+  const ordenados = [...candidatos].sort((a, b) => {
+    if (b.fracao !== a.fracao) {
+      return b.fracao - a.fracao
+    }
+    return a.indice - b.indice
+  })
+
+  const centavosFinais = candidatos.map((candidato) => candidato.valorBase)
+  for (let indice = 0; indice < centavosRestantes; indice += 1) {
+    const candidato = ordenados[indice]
+    if (!candidato) {
+      break
+    }
+    centavosFinais[candidato.indice] += 1
+  }
+
+  return centavosFinais.map((centavos) => centavos / 100)
+}
+
+function calcularValorPorPercentual(valorTotal: number, percentualTexto?: string) {
+  const percentual = parseNumeroPercentual(percentualTexto ?? "")
+  if (!Number.isFinite(percentual) || percentual <= 0 || valorTotal <= 0) {
+    return ""
+  }
+
+  return new Intl.NumberFormat("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(arredondarMoeda((valorTotal * percentual) / 100))
+}
+
+function calcularPercentualPorValor(valorTotal: number, valorTexto?: string) {
+  const valor = parseNumeroMoeda(valorTexto ?? "")
+  if (!Number.isFinite(valor) || valor <= 0 || valorTotal <= 0) {
+    return ""
+  }
+
+  return formatarNumeroDecimalFormulario(
+    arredondarMoeda((valor / valorTotal) * 100)
+  )
+}
+
 function criarDivisaoPerfilAtual(perfilId: string, nome: string): DivisaoEdicao {
   return {
     modo: "perfil",
     perfilId,
     nome,
+    percentual: "",
     valor: "",
   }
 }
@@ -223,6 +370,7 @@ function criarDivisaoExterna(): DivisaoEdicao {
     modo: "externo",
     perfilId: "",
     nome: "",
+    percentual: "",
     valor: "",
   }
 }
@@ -304,6 +452,13 @@ export function TransacaoExplorerProvider({
       dataLancamento: "",
       categoriaId: "",
       contaId: "",
+      recorrente: false,
+      statusPagamento: "PAGO",
+      dataVencimento: "",
+      diaRecorrenciaMensal: "",
+      dataAgendamentoPagamento: "",
+      dataPagamento: "",
+      contaPagamentoId: "",
       observacao: "",
       parcelada: false,
       quantidadeParcelas: "1",
@@ -311,6 +466,7 @@ export function TransacaoExplorerProvider({
       divisoes: [],
     },
   })
+  const origemUltimaEdicaoDivisao = React.useRef<Record<number, "percentual" | "valor">>({})
 
   const { fields: divisaoFields, append, remove, replace } = useFieldArray({
     control,
@@ -337,6 +493,7 @@ export function TransacaoExplorerProvider({
         perfilId?: string
         nome: string
         valor: number
+        percentual?: number | null
       }
     >()
 
@@ -352,6 +509,7 @@ export function TransacaoExplorerProvider({
           modo: divisao.perfilId ? "perfil" : "externo",
           perfilId: divisao.perfilId ?? undefined,
           nome: divisao.perfilNome ?? divisao.nome,
+          percentual: divisao.percentual ?? acumulado?.percentual ?? null,
           valor: arredondarMoeda((acumulado?.valor ?? 0) + divisao.valor),
         })
       })
@@ -362,6 +520,7 @@ export function TransacaoExplorerProvider({
           modo: divisao.modo,
           perfilId: divisao.perfilId,
           nome: divisao.nome,
+          percentual: divisao.percentual != null ? String(divisao.percentual) : "",
           valor: String(divisao.valor),
         }))
       : []
@@ -374,6 +533,15 @@ export function TransacaoExplorerProvider({
       categoriaId: transacaoSelecionada.categoriaId ?? "",
       contaId: transacaoSelecionada.contaId ?? "",
       meioPagamento: transacaoSelecionada.meioPagamento ?? "",
+      recorrente: Boolean(transacaoSelecionada.recorrente),
+      statusPagamento: transacaoSelecionada.statusPagamento ?? "PAGO",
+      dataVencimento: transacaoSelecionada.dataVencimento ?? "",
+      diaRecorrenciaMensal: transacaoSelecionada.diaRecorrenciaMensal
+        ? String(transacaoSelecionada.diaRecorrenciaMensal)
+        : "",
+      dataAgendamentoPagamento: transacaoSelecionada.dataAgendamentoPagamento ?? "",
+      dataPagamento: transacaoSelecionada.dataPagamento ?? "",
+      contaPagamentoId: transacaoSelecionada.contaPagamentoId ?? "",
       observacao: transacaoSelecionada.observacao ?? "",
       parcelada: Boolean(transacaoSelecionada.parcelada),
       quantidadeParcelas: String(quantidadeParcelas),
@@ -388,16 +556,36 @@ export function TransacaoExplorerProvider({
   const dividirTransacao = watch("dividirTransacao")
   const valorEditado = watch("valor")
   const divisoesFormulario = watch("divisoes")
+  const statusPagamentoEditado = watch("statusPagamento")
   const contaIdEditado = watch("contaId")
+  const contaPagamentoIdEditado = watch("contaPagamentoId")
+  const dataLancamentoEditado = watch("dataLancamento")
+  const recorrenteEditado = watch("recorrente")
+  const diaRecorrenciaMensalEditado = watch("diaRecorrenciaMensal")
+  const ehDespesa = tipoEditado === "DESPESA"
+  const ehReceita = tipoEditado === "RECEITA"
 
   const contaEditadaObj = React.useMemo(
     () => contas.find((c) => c.id === contaIdEditado),
     [contas, contaIdEditado]
   )
 
+  const contasDisponiveisEdicao = React.useMemo(() => {
+    if (ehDespesa) {
+      return contas
+    }
+
+    return contas.filter((conta) => conta.tipo !== "cartao_credito")
+  }, [contas, ehDespesa])
+
   const meiosPagamentoEdicao = React.useMemo(
-    () => obterMeiosPagamentoPorContaTipo(contaEditadaObj?.tipo),
-    [contaEditadaObj]
+    () => (ehDespesa ? obterMeiosPagamentoPorContaTipo(contaEditadaObj?.tipo) : []),
+    [contaEditadaObj, ehDespesa]
+  )
+
+  const contasPagamentoDisponiveis = React.useMemo(
+    () => contas.filter((conta) => conta.tipo !== "cartao_credito"),
+    [contas]
   )
 
   const categoriasFiltradas = React.useMemo(() => {
@@ -430,6 +618,29 @@ export function TransacaoExplorerProvider({
   )
 
   React.useEffect(() => {
+    if (!dividirTransacao || totalEditado <= 0) {
+      return
+    }
+
+    divisoesFormulario.forEach((divisao, indice) => {
+      const origem = origemUltimaEdicaoDivisao.current[indice]
+      if (origem === "percentual") {
+        const valorCalculado = calcularValorPorPercentual(totalEditado, divisao.percentual)
+        if ((divisao.valor ?? "") !== valorCalculado) {
+          setValue(`divisoes.${indice}.valor`, valorCalculado, { shouldDirty: true })
+        }
+      }
+
+      if (origem === "valor") {
+        const percentualCalculado = calcularPercentualPorValor(totalEditado, divisao.valor)
+        if ((divisao.percentual ?? "") !== percentualCalculado) {
+          setValue(`divisoes.${indice}.percentual`, percentualCalculado, { shouldDirty: true })
+        }
+      }
+    })
+  }, [dividirTransacao, divisoesFormulario, setValue, totalEditado])
+
+  React.useEffect(() => {
     const categoriaAtual = getValues("categoriaId")
     if (!categoriaAtual) {
       return
@@ -442,15 +653,99 @@ export function TransacaoExplorerProvider({
   }, [categorias, getValues, setValue, tipoEditado])
 
   React.useEffect(() => {
+    if (!ehDespesa || !recorrenteEditado) {
+      if (diaRecorrenciaMensalEditado) {
+        setValue("diaRecorrenciaMensal", "")
+      }
+      return
+    }
+
+    if (diaRecorrenciaMensalEditado && dataLancamentoEditado && !getValues("dataVencimento")) {
+      setValue(
+        "dataVencimento",
+        ajustarDataParaDiaDoMes(dataLancamentoEditado, diaRecorrenciaMensalEditado)
+      )
+    }
+  }, [
+    dataLancamentoEditado,
+    diaRecorrenciaMensalEditado,
+    ehDespesa,
+    getValues,
+    recorrenteEditado,
+    setValue,
+  ])
+
+  React.useEffect(() => {
     if (tipoEditado !== "DESPESA" && parcelada) {
       setValue("parcelada", false)
       setValue("quantidadeParcelas", "1")
     }
 
-    if (tipoEditado === "TRANSFERENCIA" && dividirTransacao) {
+    if (tipoEditado !== "DESPESA" && dividirTransacao) {
       setValue("dividirTransacao", false)
     }
-  }, [dividirTransacao, parcelada, setValue, tipoEditado])
+
+    if (tipoEditado !== "DESPESA" && contaEditadaObj?.tipo === "cartao_credito") {
+      setValue("contaId", "")
+    }
+
+    if (tipoEditado !== "DESPESA") {
+      setValue("meioPagamento", "")
+    } else {
+      const primeiroMeio = obterMeiosPagamentoPorContaTipo(contaEditadaObj?.tipo)[0]?.valor ?? ""
+      setValue("meioPagamento", primeiroMeio)
+    }
+  }, [contaEditadaObj?.tipo, dividirTransacao, parcelada, setValue, tipoEditado])
+
+  React.useEffect(() => {
+    if (tipoEditado === "TRANSFERENCIA") {
+      setValue("statusPagamento", "PAGO")
+      setValue("dataVencimento", "")
+      setValue("dataAgendamentoPagamento", "")
+      setValue("dataPagamento", dataLancamentoEditado || obterHojeIsoLocal())
+      setValue("contaPagamentoId", "")
+      return
+    }
+
+    if (statusPagamentoEditado === "PAGO" && !getValues("dataPagamento")) {
+      setValue("dataPagamento", dataLancamentoEditado || obterHojeIsoLocal())
+    }
+
+    if (statusPagamentoEditado === "AGENDADO" && !getValues("dataAgendamentoPagamento")) {
+      setValue(
+        "dataAgendamentoPagamento",
+        getValues("dataVencimento") || dataLancamentoEditado || obterHojeIsoLocal()
+      )
+    }
+
+    if (statusPagamentoEditado !== "PAGO") {
+      setValue("dataPagamento", "")
+    }
+
+    if (statusPagamentoEditado !== "AGENDADO") {
+      setValue("dataAgendamentoPagamento", "")
+    }
+
+    if (
+      contaEditadaObj?.tipo === "cartao_credito" &&
+      statusPagamentoEditado === "PAGO" &&
+      !contaPagamentoIdEditado
+    ) {
+      const contaSugestao = contasPagamentoDisponiveis[0]
+      if (contaSugestao) {
+        setValue("contaPagamentoId", contaSugestao.id)
+      }
+    }
+  }, [
+    contaEditadaObj?.tipo,
+    contaPagamentoIdEditado,
+    contasPagamentoDisponiveis,
+    dataLancamentoEditado,
+    getValues,
+    setValue,
+    statusPagamentoEditado,
+    tipoEditado,
+  ])
 
   React.useEffect(() => {
     if (!dividirTransacao || !perfilAtivo) {
@@ -494,6 +789,15 @@ export function TransacaoExplorerProvider({
         ? Math.max(1, Number(valores.quantidadeParcelas || "1"))
         : 1
 
+      if (
+        valores.tipo === "DESPESA" &&
+        contaEditadaObj?.tipo === "cartao_credito" &&
+        valores.statusPagamento === "PAGO" &&
+        !valores.contaPagamentoId
+      ) {
+        throw new Error("Selecione a conta que quitou a fatura para marcar a despesa como paga.")
+      }
+
       let divisoesPayload:
         | Array<{
             nome?: string
@@ -507,9 +811,38 @@ export function TransacaoExplorerProvider({
           throw new Error("Nenhum perfil ativo encontrado para dividir a transacao.")
         }
 
+        const usaPercentual = valores.divisoes.some((divisao) => {
+          const percentual = parseNumeroPercentual(divisao.percentual ?? "")
+          return Number.isFinite(percentual) && percentual > 0
+        })
+
+        const percentuaisNormalizados = valores.divisoes.map((divisao) => {
+          const percentual = parseNumeroPercentual(divisao.percentual ?? "")
+          return Number.isFinite(percentual) ? percentual : 0
+        })
+
+        if (usaPercentual) {
+          const possuiPercentualInvalido = percentuaisNormalizados.some((percentual) => percentual <= 0)
+          if (possuiPercentualInvalido) {
+            throw new Error("Quando usar percentual, informe um percentual maior que zero para todos os participantes.")
+          }
+
+          const somaPercentuais = percentuaisNormalizados.reduce((total, percentual) => total + percentual, 0)
+          if (Math.abs(somaPercentuais - 100) > 0.01) {
+            throw new Error("A soma dos percentuais precisa ser igual a 100%.")
+          }
+        }
+
+        const valoresPorPercentual = usaPercentual
+          ? distribuirValoresPorPercentual(valorTotal, percentuaisNormalizados)
+          : []
+
         const divisoesNormalizadas = valores.divisoes
           .map((divisao, indice) => {
-            const valor = arredondarMoeda(parseNumeroMoeda(divisao.valor ?? ""))
+            const valor = usaPercentual
+              ? arredondarMoeda(valoresPorPercentual[indice] ?? 0)
+              : arredondarMoeda(parseNumeroMoeda(divisao.valor ?? ""))
+            const percentual = usaPercentual ? Number(percentuaisNormalizados[indice]?.toFixed(2)) : undefined
             const perfilId =
               indice === 0 ? perfilAtivo.id : divisao.modo === "perfil" ? divisao.perfilId : undefined
             const nome =
@@ -523,10 +856,11 @@ export function TransacaoExplorerProvider({
               perfilId,
               nome,
               valor,
+              percentual,
               modo: indice === 0 ? "perfil" : divisao.modo,
             }
           })
-          .filter((divisao) => divisao.valor > 0 || divisao.perfilId || divisao.nome)
+          .filter((divisao) => divisao.valor > 0 || divisao.perfilId || divisao.nome || divisao.percentual)
 
         if (divisoesNormalizadas.length < 2) {
           throw new Error("Adicione ao menos a sua parte e mais um participante.")
@@ -562,8 +896,20 @@ export function TransacaoExplorerProvider({
         divisoesPayload = divisoesNormalizadas.map((divisao) => ({
           perfilId: divisao.perfilId,
           nome: divisao.nome,
-          valor: divisao.valor,
+          valor: divisao.valor || 0,
         }))
+      }
+
+      const diaRecorrenciaMensal =
+        valores.recorrente && valores.tipo === "DESPESA" && valores.diaRecorrenciaMensal
+          ? Number(valores.diaRecorrenciaMensal)
+          : null
+
+      if (
+        diaRecorrenciaMensal !== null &&
+        (!Number.isInteger(diaRecorrenciaMensal) || diaRecorrenciaMensal < 1 || diaRecorrenciaMensal > 31)
+      ) {
+        throw new Error("Informe um dia fixo da cobranca entre 1 e 31.")
       }
 
       return atualizarTransacaoApi(transacaoSelecionada.id, {
@@ -572,9 +918,23 @@ export function TransacaoExplorerProvider({
         valor: valorTotal,
         dataLancamento: valores.dataLancamento,
         observacao: valores.observacao,
+        recorrente: valores.recorrente,
         meioPagamento: valores.meioPagamento ?? null,
         contaId: valores.contaId,
         categoriaId: valores.categoriaId,
+        statusPagamento: valores.tipo === "TRANSFERENCIA" ? "PAGO" : valores.statusPagamento,
+        dataVencimento: valores.dataVencimento || null,
+        diaRecorrenciaMensal,
+        dataAgendamentoPagamento:
+          valores.statusPagamento === "AGENDADO"
+            ? valores.dataAgendamentoPagamento || null
+            : null,
+        dataPagamento:
+          valores.tipo === "TRANSFERENCIA" || valores.statusPagamento === "PAGO"
+            ? valores.dataPagamento || valores.dataLancamento
+            : null,
+        contaPagamentoId:
+          valores.tipo === "TRANSFERENCIA" ? null : valores.contaPagamentoId || null,
         quantidadeParcelas:
           valores.parcelada && quantidadeParcelas > 1 ? quantidadeParcelas : null,
         divisoes: divisoesPayload,
@@ -735,12 +1095,17 @@ export function TransacaoExplorerProvider({
                       </div>
                       <div className="space-y-1.5">
                         <Label className="text-xs font-medium">Valor em {moeda}</Label>
-                        <Input
-                          className="min-w-32"
-                          type="number"
-                          step="0.01"
-                          placeholder={`${obterSimboloMoeda(moeda)} 0,00`}
-                          {...register("valor")}
+                        <Controller
+                          control={control}
+                          name="valor"
+                          render={({ field }) => (
+                            <CurrencyInput
+                              className="min-w-32"
+                              placeholder={`${obterSimboloMoeda(moeda)} 0,00`}
+                              value={field.value}
+                              onValueChange={field.onChange}
+                            />
+                          )}
                         />
                         {errors.valor ? (
                           <p className="text-xs text-destructive">{errors.valor.message}</p>
@@ -783,16 +1148,17 @@ export function TransacaoExplorerProvider({
                     {/* ── Conta / Cartão ──────────────────────────────────── */}
                     <div className="space-y-1.5">
                       <Label className="text-xs font-medium">
-                        Conta ou cartão <span className="text-destructive">*</span>
+                        {ehReceita ? "Conta de entrada" : "Conta ou cartão"}{" "}
+                        <span className="text-destructive">*</span>
                       </Label>
                       <Controller
                         control={control}
                         name="contaId"
                         render={({ field }) => {
-                          const contasNormais = contas.filter(
+                          const contasNormais = contasDisponiveisEdicao.filter(
                             (c) => c.tipo !== "cartao_credito"
                           )
-                          const cartoes = contas.filter(
+                          const cartoes = contasDisponiveisEdicao.filter(
                             (c) => c.tipo === "cartao_credito"
                           )
                           const rotulos: Record<string, string> = {
@@ -819,7 +1185,7 @@ export function TransacaoExplorerProvider({
                                       </p>
                                       <p className="mt-0.5 text-xs text-muted-foreground">
                                         {contaSel.tipo === "cartao_credito"
-                                          ? `Limite ${formatarMoeda(contaSel.saldoAtual)}`
+                                          ? `Limite ${formatarMoeda(contaSel.limiteCredito ?? contaSel.saldoAtual)}`
                                           : `Saldo ${formatarMoeda(contaSel.saldoAtual)}`}
                                         {contaSel.diaFechamento
                                           ? ` · Fecha dia ${contaSel.diaFechamento}`
@@ -828,7 +1194,13 @@ export function TransacaoExplorerProvider({
                                     </div>
                                   </div>
                                 ) : (
-                                  <SelectValue placeholder="Selecione uma conta ou cartão" />
+                                  <SelectValue
+                                    placeholder={
+                                      ehReceita
+                                        ? "Selecione a conta que vai receber o valor"
+                                        : "Selecione uma conta ou cartão"
+                                    }
+                                  />
                                 )}
                               </SelectTrigger>
                               <SelectContent>
@@ -862,7 +1234,7 @@ export function TransacaoExplorerProvider({
                                     ))}
                                   </SelectGroup>
                                 )}
-                                {cartoes.length > 0 && (
+                                {ehDespesa && cartoes.length > 0 && (
                                   <SelectGroup>
                                     <SelectLabel className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">
                                       Cartões de crédito
@@ -883,7 +1255,7 @@ export function TransacaoExplorerProvider({
                                               {conta.nome}
                                             </p>
                                             <p className="mt-0.5 text-xs text-muted-foreground">
-                                              Limite {formatarMoeda(conta.saldoAtual)}
+                                              Limite {formatarMoeda(conta.limiteCredito ?? conta.saldoAtual)}
                                               {conta.diaFechamento
                                                 ? ` · Fecha dia ${conta.diaFechamento}`
                                                 : ""}
@@ -937,7 +1309,7 @@ export function TransacaoExplorerProvider({
                     </div>
 
                     {/* Meio de pagamento na edição */}
-                    {contaIdEditado ? (
+                    {ehDespesa && contaIdEditado ? (
                       <div className="space-y-1.5">
                         <Label className="text-xs font-medium">Meio de pagamento</Label>
                         <Controller
@@ -966,6 +1338,105 @@ export function TransacaoExplorerProvider({
                       </div>
                     ) : null}
 
+                    {tipoEditado !== "TRANSFERENCIA" ? (
+                      <div className="space-y-4 rounded-md border border-border/70 bg-muted/10 p-4">
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <div className="space-y-1.5">
+                            <Label className="text-xs font-medium">Status financeiro</Label>
+                            <Controller
+                              control={control}
+                              name="statusPagamento"
+                              render={({ field }) => (
+                                <Select value={field.value} onValueChange={field.onChange}>
+                                  <SelectTrigger>
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="PENDENTE">
+                                      {ehReceita ? "A receber" : "A pagar"}
+                                    </SelectItem>
+                                    <SelectItem value="AGENDADO">
+                                      {ehReceita ? "Recebimento agendado" : "Pagamento agendado"}
+                                    </SelectItem>
+                                    <SelectItem value="PAGO">
+                                      {ehReceita ? "Recebido" : "Pago"}
+                                    </SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              )}
+                            />
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <Label className="text-xs font-medium">
+                              {ehReceita ? "Data prevista" : "Data de vencimento"}
+                            </Label>
+                            <Input type="date" {...register("dataVencimento")} />
+                          </div>
+                        </div>
+
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <div className="space-y-1.5">
+                            <Label className="text-xs font-medium">
+                              {statusPagamentoEditado === "PAGO"
+                                ? ehReceita
+                                  ? "Conta que recebeu"
+                                  : "Conta que pagou"
+                                : "Conta prevista para a baixa"}
+                            </Label>
+                            <Controller
+                              control={control}
+                              name="contaPagamentoId"
+                              render={({ field }) => (
+                                <Select
+                                  value={field.value || "SEM_CONTA"}
+                                  onValueChange={(valor) =>
+                                    field.onChange(valor === "SEM_CONTA" ? "" : valor)
+                                  }
+                                >
+                                  <SelectTrigger>
+                                    <SelectValue placeholder="Selecionar depois" />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="SEM_CONTA">Selecionar depois</SelectItem>
+                                    {contasPagamentoDisponiveis.map((conta) => (
+                                      <SelectItem key={conta.id} value={conta.id}>
+                                        {conta.nome}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              )}
+                            />
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <Label className="text-xs font-medium">
+                              {statusPagamentoEditado === "PAGO"
+                                ? ehReceita
+                                  ? "Data do recebimento"
+                                  : "Data do pagamento"
+                                : "Data do agendamento"}
+                            </Label>
+                            <Input
+                              type="date"
+                              disabled={statusPagamentoEditado === "PENDENTE"}
+                              {...register(
+                                statusPagamentoEditado === "PAGO"
+                                  ? "dataPagamento"
+                                  : "dataAgendamentoPagamento"
+                              )}
+                            />
+                          </div>
+                        </div>
+
+                        <p className="text-xs text-muted-foreground">
+                          O saldo so e atualizado na conta correspondente quando a transacao fica
+                          como paga/recebida.
+                        </p>
+                      </div>
+                    ) : null}
+
                     <div className="space-y-1.5">
                       <Label className="text-xs font-medium">Nota</Label>
                       <Textarea
@@ -979,7 +1450,8 @@ export function TransacaoExplorerProvider({
                     </div>
 
                     <div className="grid gap-4">
-                      <div className="min-w-0 space-y-3 border border-border/70 bg-muted/10 p-4">
+                      {ehDespesa ? (
+                        <div className="min-w-0 space-y-3 border border-border/70 bg-muted/10 p-4">
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
                             <Label className="text-xs font-medium">Parcelar transacao</Label>
@@ -1015,10 +1487,55 @@ export function TransacaoExplorerProvider({
                             />
                           </div>
                         ) : null}
-                      </div>
+                        </div>
+                      ) : null}
 
                       <div className="min-w-0 space-y-3 border border-border/70 bg-muted/10 p-4">
-                        <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start justify-between gap-3 rounded-md border border-border/70 bg-background p-3">
+                          <div className="min-w-0">
+                            <Label className="text-xs font-medium">
+                              {ehReceita ? "Receita recorrente" : "Gasto recorrente"}
+                            </Label>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {ehReceita
+                                ? "Use para salário, aluguel recebido e outras entradas recorrentes nos filtros e relatórios."
+                                : "Marque para identificar despesas fixas ou receitas recorrentes nos filtros e relatórios."}
+                            </p>
+                          </div>
+                          <Controller
+                            control={control}
+                            name="recorrente"
+                            render={({ field }) => (
+                              <Checkbox
+                                checked={field.value}
+                                onCheckedChange={(checked: boolean | "indeterminate") =>
+                                  field.onChange(Boolean(checked))
+                                }
+                              />
+                            )}
+                          />
+                        </div>
+
+                        {ehDespesa && recorrenteEditado ? (
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="space-y-1.5">
+                              <Label className="text-xs font-medium">Dia fixo da cobranca</Label>
+                              <Input
+                                type="number"
+                                min="1"
+                                max="31"
+                                placeholder="Ex: 8"
+                                {...register("diaRecorrenciaMensal")}
+                              />
+                              <p className="text-xs text-muted-foreground">
+                                Define o dia do mes em que essa despesa costuma vencer.
+                              </p>
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {ehDespesa ? (
+                          <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
                             <Label className="text-xs font-medium">Dividir com alguem</Label>
                             <p className="mt-1 text-xs text-muted-foreground">
@@ -1031,16 +1548,16 @@ export function TransacaoExplorerProvider({
                             render={({ field }) => (
                               <Checkbox
                                 checked={field.value}
-                                disabled={tipoEditado === "TRANSFERENCIA"}
                                 onCheckedChange={(checked: boolean | "indeterminate") =>
                                   field.onChange(Boolean(checked))
                                 }
                               />
                             )}
                           />
-                        </div>
+                          </div>
+                        ) : null}
 
-                        {dividirTransacao ? (
+                        {ehDespesa && dividirTransacao ? (
                           <div className="space-y-3">
                             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                               <span className="text-muted-foreground">
@@ -1109,7 +1626,7 @@ export function TransacaoExplorerProvider({
                                       />
                                     ) : null}
 
-                                    <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_132px]">
+                                    <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_108px_132px]">
                                       {ehPerfilAtual || modoAtual === "perfil" ? (
                                         <Controller
                                           control={control}
@@ -1154,8 +1671,46 @@ export function TransacaoExplorerProvider({
                                         className="min-w-0"
                                         type="number"
                                         step="0.01"
-                                        placeholder={`${obterSimboloMoeda(moeda)} 0,00`}
-                                        {...register(`divisoes.${indice}.valor`)}
+                                        placeholder="%"
+                                        {...register(`divisoes.${indice}.percentual`, {
+                                          onChange: (event) => {
+                                            origemUltimaEdicaoDivisao.current[indice] = "percentual"
+                                            const proximoValor = calcularValorPorPercentual(
+                                              totalEditado,
+                                              event.target.value
+                                            )
+                                            setValue(`divisoes.${indice}.valor`, proximoValor, {
+                                              shouldDirty: true,
+                                            })
+                                          },
+                                        })}
+                                      />
+
+                                      <Controller
+                                        control={control}
+                                        name={`divisoes.${indice}.valor`}
+                                        render={({ field: valorField }) => (
+                                          <CurrencyInput
+                                            className="min-w-0"
+                                            placeholder={`${obterSimboloMoeda(moeda)} 0,00`}
+                                            value={valorField.value}
+                                            onValueChange={(valorFormatado) => {
+                                              origemUltimaEdicaoDivisao.current[indice] = "valor"
+                                              valorField.onChange(valorFormatado)
+                                              const proximoPercentual = calcularPercentualPorValor(
+                                                totalEditado,
+                                                valorFormatado
+                                              )
+                                              setValue(
+                                                `divisoes.${indice}.percentual`,
+                                                proximoPercentual,
+                                                {
+                                                  shouldDirty: true,
+                                                }
+                                              )
+                                            }}
+                                          />
+                                        )}
                                       />
                                     </div>
                                   </div>
@@ -1185,6 +1740,7 @@ export function TransacaoExplorerProvider({
                                     modo: "perfil",
                                     perfilId: perfisRelacionados[0]?.id ?? "",
                                     nome: "",
+                                    percentual: "",
                                     valor: "",
                                   })
                                 }
@@ -1228,6 +1784,9 @@ export function TransacaoExplorerProvider({
                       {formatarMoeda(transacaoSelecionada.valor)}
                     </p>
                     <div className="flex flex-wrap items-center justify-center gap-2">
+                      <Badge variant={obterVariantStatusPagamento(transacaoSelecionada)}>
+                        {obterRotuloStatusPagamento(transacaoSelecionada)}
+                      </Badge>
                       {transacaoSelecionada.parcelada &&
                       transacaoSelecionada.parcelaNumero &&
                       transacaoSelecionada.parcelaTotal ? (
@@ -1238,6 +1797,9 @@ export function TransacaoExplorerProvider({
                       ) : null}
                       {transacaoSelecionada.compartilhada ? (
                         <Badge variant="outline">Dividida</Badge>
+                      ) : null}
+                      {transacaoSelecionada.recorrente ? (
+                        <Badge variant="secondary">Recorrente</Badge>
                       ) : null}
                     </div>
                   </div>
@@ -1293,6 +1855,59 @@ export function TransacaoExplorerProvider({
                       </div>
                     </div>
 
+                    {(transacaoSelecionada.dataVencimento ||
+                      transacaoSelecionada.dataAgendamentoPagamento ||
+                      transacaoSelecionada.dataPagamento ||
+                      transacaoSelecionada.contaPagamentoId) ? (
+                      <div className="grid gap-3 md:grid-cols-2">
+                        {transacaoSelecionada.dataVencimento ? (
+                          <div className="rounded-md border border-border/70 p-4">
+                            <p className="text-muted-foreground">Vencimento</p>
+                            <p className="mt-2 font-medium">
+                              {formatarData(transacaoSelecionada.dataVencimento)}
+                            </p>
+                          </div>
+                        ) : null}
+
+                        {transacaoSelecionada.dataAgendamentoPagamento ? (
+                          <div className="rounded-md border border-border/70 p-4">
+                            <p className="text-muted-foreground">Agendamento</p>
+                            <p className="mt-2 font-medium">
+                              {formatarData(transacaoSelecionada.dataAgendamentoPagamento)}
+                            </p>
+                          </div>
+                        ) : null}
+
+                        {transacaoSelecionada.dataPagamento ? (
+                          <div className="rounded-md border border-border/70 p-4">
+                            <p className="text-muted-foreground">
+                              {transacaoSelecionada.tipo === "receita"
+                                ? "Recebido em"
+                                : "Pago em"}
+                            </p>
+                            <p className="mt-2 font-medium">
+                              {formatarData(transacaoSelecionada.dataPagamento)}
+                            </p>
+                          </div>
+                        ) : null}
+
+                        {transacaoSelecionada.contaPagamentoId ? (
+                          <div className="rounded-md border border-border/70 p-4">
+                            <p className="text-muted-foreground">
+                              {transacaoSelecionada.tipo === "receita"
+                                ? "Conta de recebimento"
+                                : "Conta de pagamento"}
+                            </p>
+                            <p className="mt-2 font-medium">
+                              {contas.find(
+                                (conta) => conta.id === transacaoSelecionada.contaPagamentoId
+                              )?.nome ?? "Conta vinculada"}
+                            </p>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+
                     {transacaoSelecionada.meioPagamento ? (
                       <div className="rounded-md border border-border/70 p-4">
                         <p className="text-muted-foreground">Meio de pagamento</p>
@@ -1342,6 +1957,7 @@ export function TransacaoExplorerProvider({
                                 </p>
                                 <p className="text-xs text-muted-foreground">
                                   {divisao.perfilId ? "Perfil do Kofre" : "Participante externo"}
+                                  {divisao.percentual != null ? ` · ${divisao.percentual}%` : ""}
                                 </p>
                               </div>
                               <span className="text-sm font-semibold">

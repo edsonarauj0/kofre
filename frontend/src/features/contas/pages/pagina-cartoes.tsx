@@ -13,7 +13,6 @@ import { CanvasRenderer } from "echarts/renderers"
 import {
   IconChartDonut3,
   IconChevronDown,
-  IconChevronRight,
   IconCreditCard,
   IconLayoutGrid,
   IconPencil,
@@ -56,14 +55,19 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import { CurrencyInput } from "@/components/ui/currency-input"
 import { Separator } from "@/components/ui/separator"
 import { cn } from "@/lib/utils"
 import { atualizarContaApi, criarContaApi, excluirContaApi, listarContasApi } from "@/features/contas/api/contas-api"
 import { listarCategoriasApi, listarTransacoesApi } from "@/features/transacoes/api/transacoes-api"
 import { CabecalhoPagina } from "@/shared/components/cabecalho-pagina"
 import { LogoBanco } from "@/shared/components/logo-banco"
-import { bancosDisponiveis } from "@/shared/lib/bancos"
-import { formatarMoeda, obterSimboloMoeda } from "@/shared/lib/formatadores"
+import { bancosDisponiveis, obterBancoPorInstituicao } from "@/shared/lib/bancos"
+import {
+  formatarMoeda,
+  obterSimboloMoeda,
+  parseValorDigitado,
+} from "@/shared/lib/formatadores"
 import type { Conta, MeioPagamento, Transacao } from "@/shared/types/financeiro"
 
 echarts.use([BarChart, LineChart, PieChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
@@ -71,10 +75,13 @@ echarts.use([BarChart, LineChart, PieChart, GridComponent, LegendComponent, Tool
 const schemaCartao = z.object({
   nome: z.string().min(2, "Informe o nome do cartão"),
   instituicao: z.string().min(2, "Informe a bandeira ou banco"),
-  saldoAtual: z
+  limiteCredito: z
     .string()
     .min(1, "Informe o limite")
-    .refine((valor) => Number(valor) >= 0, "Limite não pode ser negativo"),
+    .refine(
+      (valor) => parseValorDigitado(valor) >= 0,
+      "Limite não pode ser negativo"
+    ),
   diaFechamento: z
     .string()
     .optional()
@@ -95,6 +102,10 @@ type FormularioCartao = z.infer<typeof schemaCartao>
 type SecaoCartoes = "faturas" | "consolidado" | "parcelas"
 type FiltroMovimentacao = "todas" | "compras" | "parceladas" | "creditos"
 type EscopoMovimentacao = "ciclo" | "historico"
+
+function obterLimiteCartao(conta?: Conta | null) {
+  return conta?.limiteCredito ?? conta?.saldoAtual ?? 0
+}
 
 interface ParcelaResumo {
   id: string
@@ -250,7 +261,7 @@ function obterStatusLimite(percentual: number) {
   if (percentual >= 90) {
     return {
       rotulo: "Limite em atenção",
-      descricao: "A fatura já está muito próxima do teto configurado.",
+      descricao: "O uso atual do limite já está muito próximo do teto configurado.",
       variant: "destructive" as const,
     }
   }
@@ -258,44 +269,119 @@ function obterStatusLimite(percentual: number) {
   if (percentual >= 70) {
     return {
       rotulo: "Uso moderado",
-      descricao: "Ainda há folga, mas vale monitorar as próximas compras.",
+      descricao: "Ainda há folga, mas vale monitorar o uso atual e as próximas compras.",
       variant: "warning" as const,
     }
   }
 
   return {
     rotulo: "Uso confortável",
-    descricao: "Seu limite ainda está sob controle neste ciclo.",
+    descricao: "O uso atual do limite ainda está sob controle.",
     variant: "success" as const,
   }
 }
 
-function themeCartao(indice: number) {
-  const temas = [
-    {
-      container:
-        "border-amber-500/40 bg-[radial-gradient(circle_at_top_left,_rgba(255,215,140,0.35),_transparent_40%),linear-gradient(135deg,_#623B12_0%,_#A86416_50%,_#3E260C_100%)] text-white",
-      shine: "bg-white/12",
-      badge: "bg-white/12 text-white/80 border-white/15",
-      number: "text-white/80",
-    },
-    {
-      container:
-        "border-violet-500/30 bg-[radial-gradient(circle_at_top_left,_rgba(180,156,255,0.28),_transparent_38%),linear-gradient(135deg,_#20123E_0%,_#5F43B2_45%,_#17102E_100%)] text-white",
-      shine: "bg-white/10",
-      badge: "bg-white/12 text-white/80 border-white/15",
-      number: "text-white/75",
-    },
-    {
-      container:
-        "border-sky-500/30 bg-[radial-gradient(circle_at_top_left,_rgba(148,214,255,0.28),_transparent_38%),linear-gradient(135deg,_#0F2846_0%,_#16618F_48%,_#0A1F36_100%)] text-white",
-      shine: "bg-white/10",
-      badge: "bg-white/12 text-white/80 border-white/15",
-      number: "text-white/75",
-    },
-  ]
+function normalizarHex(cor?: string | null, fallback = "#475569") {
+  if (!cor) {
+    return fallback
+  }
 
-  return temas[indice % temas.length]
+  const valor = cor.trim()
+  if (/^#[0-9a-fA-F]{6}$/.test(valor)) {
+    return valor
+  }
+
+  if (/^#[0-9a-fA-F]{3}$/.test(valor)) {
+    return `#${valor[1]}${valor[1]}${valor[2]}${valor[2]}${valor[3]}${valor[3]}`
+  }
+
+  return fallback
+}
+
+function hexParaRgb(cor: string) {
+  const normalizada = normalizarHex(cor)
+  return {
+    r: Number.parseInt(normalizada.slice(1, 3), 16),
+    g: Number.parseInt(normalizada.slice(3, 5), 16),
+    b: Number.parseInt(normalizada.slice(5, 7), 16),
+  }
+}
+
+function rgba(cor: string, alpha: number) {
+  const { r, g, b } = hexParaRgb(cor)
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
+function misturarCores(corA: string, corB: string, pesoB: number) {
+  const corNormalizadaA = normalizarHex(corA)
+  const corNormalizadaB = normalizarHex(corB)
+  const { r: rA, g: gA, b: bA } = hexParaRgb(corNormalizadaA)
+  const { r: rB, g: gB, b: bB } = hexParaRgb(corNormalizadaB)
+  const pesoA = 1 - pesoB
+
+  const r = Math.round(rA * pesoA + rB * pesoB)
+  const g = Math.round(gA * pesoA + gB * pesoB)
+  const b = Math.round(bA * pesoA + bB * pesoB)
+
+  return `#${[r, g, b]
+    .map((valor) => valor.toString(16).padStart(2, "0"))
+    .join("")}`
+}
+
+function themeCartao(instituicao?: string | null) {
+  const banco = obterBancoPorInstituicao(instituicao)
+  const corPrincipal = normalizarHex(banco?.foreground, "#4F46E5")
+  const corBase = misturarCores(corPrincipal, "#08111F", 0.72)
+  const corProfunda = misturarCores(corPrincipal, "#111827", 0.48)
+  const corAura = misturarCores(corPrincipal, "#FFFFFF", 0.18)
+  const corSecundaria = normalizarHex(banco?.background, "#E2E8F0")
+
+  return {
+    containerStyle: {
+      borderColor: rgba(corAura, 0.3),
+      backgroundImage: [
+        `radial-gradient(circle at 14% 18%, ${rgba(corPrincipal, 0.34)} 0%, transparent 34%)`,
+        `radial-gradient(circle at 88% 4%, ${rgba(corSecundaria, 0.22)} 0%, transparent 26%)`,
+        `linear-gradient(145deg, ${corBase} 0%, ${corPrincipal} 54%, ${corProfunda} 100%)`,
+      ].join(", "),
+      boxShadow: `inset 0 1px 0 ${rgba("#FFFFFF", 0.12)}, 0 18px 40px ${rgba(
+        corPrincipal,
+        0.22
+      )}`,
+    } satisfies React.CSSProperties,
+    glowTopStyle: {
+      backgroundColor: rgba(corAura, 0.14),
+    } satisfies React.CSSProperties,
+    glowBottomStyle: {
+      backgroundColor: rgba(corPrincipal, 0.16),
+    } satisfies React.CSSProperties,
+    shineStyle: {
+      background: `linear-gradient(90deg, ${rgba("#FFFFFF", 0.08)} 0%, ${rgba(
+        "#FFFFFF",
+        0.22
+      )} 50%, ${rgba("#FFFFFF", 0.08)} 100%)`,
+      boxShadow: `inset 0 1px 0 ${rgba("#FFFFFF", 0.08)}`,
+    } satisfies React.CSSProperties,
+    badgeStyle: {
+      backgroundColor: rgba("#FFFFFF", 0.12),
+      color: rgba("#FFFFFF", 0.9),
+      borderColor: rgba("#FFFFFF", 0.16),
+    } satisfies React.CSSProperties,
+    panelStyle: {
+      borderColor: rgba("#FFFFFF", 0.16),
+      backgroundColor: rgba("#FFFFFF", 0.1),
+      boxShadow: `inset 0 1px 0 ${rgba("#FFFFFF", 0.08)}`,
+    } satisfies React.CSSProperties,
+    metricStyle: {
+      borderColor: rgba("#FFFFFF", 0.12),
+      backgroundColor: rgba("#FFFFFF", 0.08),
+    } satisfies React.CSSProperties,
+    activeStyle: {
+      borderColor: rgba(corPrincipal, 0.42),
+      backgroundColor: rgba(corSecundaria, 0.08),
+      boxShadow: `0 18px 38px ${rgba(corPrincipal, 0.18)}`,
+    } satisfies React.CSSProperties,
+  }
 }
 
 function buildGradient(cor: string, opacidadeInicial = 0.32, opacidadeFinal = 0.04) {
@@ -679,6 +765,8 @@ export function PaginaCartoes() {
     }
   }, [cartaoSelecionado, referenciaFaturaSelecionada])
 
+  const referenciaComprometimentoAtual = referenciaFaturaAtual ?? referenciaFaturaSelecionada
+
   const faturasNavegaveis = React.useMemo(() => {
     const totaisPorChave = new Map(faturasPorMes.map((fatura) => [fatura.chave, fatura.total]))
 
@@ -828,19 +916,26 @@ export function PaginaCartoes() {
       .slice(0, 6)
   }, [cartaoSelecionado?.diaFechamento, referenciaFaturaSelecionada, transacoesCartao])
 
-  const historicoFaturas = React.useMemo<SerieMensalCartao[]>(
-    () =>
-      faturasPorMes
-        .slice(0, 8)
-        .reverse()
-        .map((fatura) => ({
-          chave: fatura.chave,
-          mes: formatarMesCurto(fatura.dataReferencia),
-          descricao: fatura.descricao,
-          valor: fatura.total,
-        })),
-    [faturasPorMes]
-  )
+  const historicoFaturas = React.useMemo<SerieMensalCartao[]>(() => {
+    if (!referenciaFaturaSelecionada) return []
+
+    const totaisPorChave = new Map(faturasPorMes.map((fatura) => [fatura.chave, fatura.total]))
+
+    return Array.from({ length: 13 }, (_, indice) => {
+      const dataReferencia = adicionarMeses(referenciaFaturaSelecionada.dataReferencia, indice)
+      const chave = `${dataReferencia.getFullYear()}-${String(dataReferencia.getMonth() + 1).padStart(
+        2,
+        "0"
+      )}`
+
+      return {
+        chave,
+        mes: formatarMesCurto(dataReferencia),
+        descricao: formatarMesLongo(dataReferencia),
+        valor: totaisPorChave.get(chave) ?? 0,
+      }
+    })
+  }, [faturasPorMes, referenciaFaturaSelecionada])
 
   const distribuicaoCategorias = React.useMemo(() => {
     const mapa = new Map<string, number>()
@@ -876,13 +971,32 @@ export function PaginaCartoes() {
       .slice(0, 5)
   }, [transacoesFaturaSelecionada])
 
-  const totalComprometido = parcelamentosAtivos.reduce((total, item) => total + item.valorRestante, 0)
+  const totalComprometido = React.useMemo(() => {
+    if (!cartaoSelecionado || !referenciaComprometimentoAtual) return 0
+
+    const totalEmUso = transacoesCartao
+      .filter((transacao) => transacao.tipo !== "transferencia")
+      .filter((transacao) => {
+        const referencia = calcularFaturaCartao(transacao.data, cartaoSelecionado.diaFechamento)
+        return (
+          referencia.dataReferencia.getTime() >=
+          referenciaComprometimentoAtual.dataReferencia.getTime()
+        )
+      })
+      .reduce((total, transacao) => {
+        const impacto = transacao.tipo === "despesa" ? transacao.valor : -transacao.valor
+        return total + impacto
+      }, 0)
+
+    return Math.max(totalEmUso, 0)
+  }, [cartaoSelecionado, referenciaComprometimentoAtual, transacoesCartao])
+  const limiteTotalCartaoSelecionado = obterLimiteCartao(cartaoSelecionado)
   const limiteDisponivel = cartaoSelecionado
-    ? Math.max(cartaoSelecionado.saldoAtual - faturaSelecionadaTotal, 0)
+    ? Math.max(limiteTotalCartaoSelecionado - totalComprometido, 0)
     : 0
   const percentualUtilizado =
-    cartaoSelecionado && cartaoSelecionado.saldoAtual > 0
-      ? (faturaSelecionadaTotal / cartaoSelecionado.saldoAtual) * 100
+    cartaoSelecionado && limiteTotalCartaoSelecionado > 0
+      ? (totalComprometido / limiteTotalCartaoSelecionado) * 100
       : 0
   const melhorDiaCompra = obterMelhorDiaCompra(cartaoSelecionado?.diaFechamento)
   const proximoVencimento = obterProximoVencimento(cartaoSelecionado?.diaVencimento, hoje)
@@ -1133,7 +1247,7 @@ export function PaginaCartoes() {
       resetCartao({
         nome: "",
         instituicao: bancosDisponiveis[0]?.nome ?? "",
-        saldoAtual: "0",
+        limiteCredito: "0",
         diaFechamento: "",
         diaVencimento: "",
       })
@@ -1157,6 +1271,7 @@ export function PaginaCartoes() {
         nome: string
         instituicao: string
         saldoAtual: number
+        limiteCredito?: number | null
         diaFechamento?: number | null
         diaVencimento?: number | null
       }
@@ -1193,7 +1308,7 @@ export function PaginaCartoes() {
     defaultValues: {
       nome: "",
       instituicao: bancosDisponiveis[0]?.nome ?? "",
-      saldoAtual: "0",
+      limiteCredito: "0",
       diaFechamento: "",
       diaVencimento: "",
     },
@@ -1204,7 +1319,7 @@ export function PaginaCartoes() {
     resetCartao({
       nome: "",
       instituicao: bancosDisponiveis[0]?.nome ?? "",
-      saldoAtual: "0",
+      limiteCredito: "0",
       diaFechamento: "",
       diaVencimento: "",
     })
@@ -1217,7 +1332,7 @@ export function PaginaCartoes() {
     setCartaoEmEdicao(cartao)
     setValueCartao("nome", cartao.nome)
     setValueCartao("instituicao", cartao.instituicao)
-    setValueCartao("saldoAtual", String(cartao.saldoAtual))
+    setValueCartao("limiteCredito", String(obterLimiteCartao(cartao)))
     setValueCartao("diaFechamento", cartao.diaFechamento ? String(cartao.diaFechamento) : "")
     setValueCartao("diaVencimento", cartao.diaVencimento ? String(cartao.diaVencimento) : "")
     setMensagemSucesso("")
@@ -1231,7 +1346,7 @@ export function PaginaCartoes() {
     resetCartao({
       nome: "",
       instituicao: bancosDisponiveis[0]?.nome ?? "",
-      saldoAtual: "0",
+      limiteCredito: "0",
       diaFechamento: "",
       diaVencimento: "",
     })
@@ -1256,7 +1371,8 @@ export function PaginaCartoes() {
     const payload = {
       nome: valores.nome,
       instituicao: valores.instituicao,
-      saldoAtual: Number(valores.saldoAtual),
+      saldoAtual: cartaoEmEdicao?.saldoAtual ?? 0,
+      limiteCredito: parseValorDigitado(valores.limiteCredito),
       diaFechamento: valores.diaFechamento ? Number(valores.diaFechamento) : null,
       diaVencimento: valores.diaVencimento ? Number(valores.diaVencimento) : null,
     }
@@ -1275,12 +1391,7 @@ export function PaginaCartoes() {
     })
   }
 
-  const temaSelecionado = themeCartao(
-    Math.max(
-      cartoes.findIndex((cartao) => cartao.id === cartaoSelecionado?.id),
-      0
-    )
-  )
+  const temaSelecionado = themeCartao(cartaoSelecionado?.instituicao)
 
   return (
     <div className="min-w-0 space-y-8 overflow-x-hidden">
@@ -1347,41 +1458,57 @@ export function PaginaCartoes() {
                       (transacao) =>
                         calcularFaturaCartao(transacao.data, cartao.diaFechamento).chave ===
                         referenciaAtual.chave
-                    )
-                    .reduce((total, transacao) => total + transacao.valor, 0)
+                  )
+                  .reduce((total, transacao) => total + transacao.valor, 0)
                   const ativo = cartao.id === cartaoSelecionado.id
-                  const tema = themeCartao(indice)
+                  const tema = themeCartao(cartao.instituicao)
 
                   return (
                     <button
                       key={cartao.id}
                       type="button"
                       onClick={() => setCartaoSelecionadoId(cartao.id)}
+                      aria-pressed={ativo}
                       className={cn(
-                        "rounded-md  border text-left transition hover:-translate-y-0.5",
+                        "rounded-md border text-left transition duration-200 hover:-translate-y-0.5",
                         ativo
-                          ? "border-primary bg-primary/5 shadow-sm"
+                          ? "bg-card/70"
                           : "border-border/70 bg-card hover:border-primary/35"
                       )}
+                      style={ativo ? tema.activeStyle : undefined}
                     >
-                      <div className={cn("rounded-md  border p-4 shadow-sm", tema.container)}>
+                      <div
+                        className="relative overflow-hidden rounded-[22px] border p-4 text-white shadow-sm"
+                        style={tema.containerStyle}
+                      >
+                        <div
+                          className="pointer-events-none absolute -left-5 -top-10 size-24 rounded-full blur-3xl"
+                          style={tema.glowTopStyle}
+                        />
+                        <div
+                          className="pointer-events-none absolute -bottom-8 right-6 h-20 w-20 rounded-full blur-2xl"
+                          style={tema.glowBottomStyle}
+                        />
                         <div className="flex items-start justify-between">
                           <div>
-                            <p className="text-xs  tracking-[0.22em] text-white/70">Cartão</p>
+                            <p className="text-xs tracking-[0.22em] text-white/70">Cartão</p>
                             <p className="mt-2 text-lg font-semibold">{cartao.nome}</p>
                             <p className="text-sm text-white/75">{cartao.instituicao}</p>
                           </div>
                           <LogoBanco
                             instituicao={cartao.instituicao}
                             tamanho="sm"
-                            className="border-white/15 bg-white/10"
+                            className="border-white/15 bg-white/10 shadow-sm"
                           />
                         </div>
-                        <div className={cn("mt-8 h-10 rounded-lg", tema.shine)} />
+                        <div className="mt-8 h-10 rounded-lg" style={tema.shineStyle} />
                         <div className="mt-5 flex items-center justify-between">
-                          <Badge className={tema.badge} variant="outline">
+                          <Badge variant="outline" style={tema.badgeStyle}>
                             Fatura aberta {formatarMoeda(valorFatura)}
                           </Badge>
+                          <span className="text-[11px] uppercase tracking-[0.24em] text-white/65">
+                            {indice + 1 < 10 ? `0${indice + 1}` : indice + 1}
+                          </span>
                         </div>
                       </div>
                     </button>
@@ -1393,13 +1520,21 @@ export function PaginaCartoes() {
             <div className="min-w-0 space-y-4">
               <div
                 className={cn(
-                  "relative overflow-hidden rounded-3xl border p-6 shadow-sm",
-                  temaSelecionado.container
+                  "relative overflow-hidden rounded-3xl border p-6 text-white shadow-sm"
                 )}
+                style={temaSelecionado.containerStyle}
               >
+                <div
+                  className="pointer-events-none absolute -left-8 -top-14 size-32 rounded-full blur-3xl"
+                  style={temaSelecionado.glowTopStyle}
+                />
+                <div
+                  className="pointer-events-none absolute bottom-0 right-4 h-28 w-28 rounded-full blur-3xl"
+                  style={temaSelecionado.glowBottomStyle}
+                />
                 <div className="flex items-start justify-between">
                   <div>
-                    <p className="text-xs  tracking-[0.3em] text-white/70">Cartão selecionado</p>
+                    <p className="text-xs tracking-[0.3em] text-white/70">Cartão selecionado</p>
                     <h3 className="mt-3 text-2xl font-semibold">{cartaoSelecionado.nome}</h3>
                     <p className="text-sm text-white/75">{cartaoSelecionado.instituicao}</p>
                   </div>
@@ -1423,10 +1558,10 @@ export function PaginaCartoes() {
                   </div>
                 </div>
 
-                <div className="mt-10 rounded-md  border border-white/15 bg-white/10 p-4 backdrop-blur">
+                <div className="mt-10 rounded-md border p-4 backdrop-blur" style={temaSelecionado.panelStyle}>
                   <div className="flex items-center justify-between">
                     <p className="text-sm text-white/80">Fatura selecionada</p>
-                    <Badge className={temaSelecionado.badge} variant="outline">
+                    <Badge variant="outline" style={temaSelecionado.badgeStyle}>
                       {referenciaFaturaSelecionada?.descricao ?? "Sem ciclo"}
                     </Badge>
                   </div>
@@ -1435,15 +1570,15 @@ export function PaginaCartoes() {
                     Use o seletor de fatura no topo para trocar o mês analisado deste cartão.
                   </p>
                   <div className="mt-6 grid gap-3 sm:grid-cols-2">
-                    <div className="rounded-md  bg-white/10 px-4 py-3">
+                    <div className="rounded-md border px-4 py-3" style={temaSelecionado.metricStyle}>
                       <p className="text-xs text-white/70">Limite total</p>
                       <p className="mt-1 text-sm font-semibold">
-                        {formatarMoeda(cartaoSelecionado.saldoAtual)}
+                        {formatarMoeda(limiteTotalCartaoSelecionado)}
                       </p>
                     </div>
-                    <div className="rounded-md  bg-white/10 px-4 py-3">
-                      <p className="text-xs text-white/70">Disponível</p>
-                      <p className="mt-1 text-sm font-semibold">{formatarMoeda(limiteDisponivel)}</p>
+                    <div className="rounded-md border px-4 py-3" style={temaSelecionado.metricStyle}>
+                      <p className="text-xs text-white/70">Em uso agora</p>
+                      <p className="mt-1 text-sm font-semibold">{formatarMoeda(totalComprometido)}</p>
                     </div>
                   </div>
                 </div>
@@ -1493,7 +1628,11 @@ export function PaginaCartoes() {
             <AgrupamentoMetricas
               titulo="Total comprometido"
               valor={formatarMoeda(totalComprometido)}
-              descricao="Saldo ainda aberto em parcelamentos futuros."
+              descricao={
+                referenciaComprometimentoAtual
+                  ? `Uso atual do limite desde ${referenciaComprometimentoAtual.descricao}, incluindo fatura aberta e parcelas futuras.`
+                  : "Uso atual do limite, incluindo fatura aberta e parcelas futuras."
+              }
             />
             <AgrupamentoMetricas
               titulo="Este ciclo"
@@ -1636,13 +1775,13 @@ export function PaginaCartoes() {
                       Visão consolidada das faturas
                     </CardTitle>
                     <CardDescription>
-                      A nova leitura combina histórico e curva de evolução para facilitar comparações rápidas.
+                      A leitura parte do mês selecionado e projeta a evolução consolidada das faturas pelos próximos 12 meses.
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
                     {historicoFaturas.length === 0 ? (
                       <div className="rounded-md  border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground">
-                        Ainda não há faturas suficientes para montar o histórico.
+                        Selecione uma fatura para acompanhar a visão consolidada dos próximos meses.
                       </div>
                     ) : (
                       <ReactEChartsCore
@@ -1900,15 +2039,15 @@ export function PaginaCartoes() {
                   <CardContent className="space-y-4">
                     <div className="rounded-md  border border-border/70 p-4">
                       <div className="flex items-center justify-between text-sm">
-                        <span className="text-muted-foreground">Limite utilizado</span>
+                        <span className="text-muted-foreground">Uso atual do limite</span>
                         <span className={cn("font-semibold", corUtilizacao(percentualUtilizado))}>
                           {percentualUtilizado.toFixed(0)}%
                         </span>
                       </div>
                       <Progress className="mt-3" value={Math.min(percentualUtilizado, 100)} />
                       <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
-                        <span>Limite {formatarMoeda(cartaoSelecionado.saldoAtual)}</span>
-                        <span>Disponível {formatarMoeda(limiteDisponivel)}</span>
+                        <span>Limite {formatarMoeda(limiteTotalCartaoSelecionado)}</span>
+                        <span>Livre estimado {formatarMoeda(limiteDisponivel)}</span>
                       </div>
                     </div>
 
@@ -1993,14 +2132,16 @@ export function PaginaCartoes() {
                 </Card>
 
               <div className="min-w-0 space-y-4">
-                <Card className="min-w-0 border-border/70">
+                  <Card className="min-w-0 border-border/70">
                     <CardHeader>
-                      <CardTitle>Resumo das parcelas</CardTitle>
-                      <CardDescription>Os principais números para acompanhar o saldo futuro do cartão.</CardDescription>
+                      <CardTitle>Resumo do limite</CardTitle>
+                      <CardDescription>
+                        Os principais números para acompanhar o uso atual e o saldo futuro do cartão.
+                      </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-3">
                       <div className="rounded-md  border border-border/70 px-4 py-3">
-                        <p className="text-xs text-muted-foreground">Total comprometido</p>
+                        <p className="text-xs text-muted-foreground">Em uso agora</p>
                         <p className="mt-1 text-lg font-semibold">{formatarMoeda(totalComprometido)}</p>
                       </div>
                       <div className="rounded-md  border border-border/70 px-4 py-3">
@@ -2120,14 +2261,19 @@ export function PaginaCartoes() {
 
             <div className="space-y-1.5">
               <Label className="text-xs font-medium">Limite do cartão em {moeda}</Label>
-              <Input
-                type="number"
-                step="0.01"
-                placeholder={`${obterSimboloMoeda(moeda)} 0,00`}
-                {...registerCartao("saldoAtual")}
+              <Controller
+                control={controlCartao}
+                name="limiteCredito"
+                render={({ field }) => (
+                  <CurrencyInput
+                    placeholder={`${obterSimboloMoeda(moeda)} 0,00`}
+                    value={field.value}
+                    onValueChange={field.onChange}
+                  />
+                )}
               />
-              {errorsCartao.saldoAtual ? (
-                <p className="text-xs text-destructive">{errorsCartao.saldoAtual.message}</p>
+              {errorsCartao.limiteCredito ? (
+                <p className="text-xs text-destructive">{errorsCartao.limiteCredito.message}</p>
               ) : null}
               <p className="text-xs text-muted-foreground">
                 O limite ajuda a medir o uso da fatura e o saldo ainda disponível.

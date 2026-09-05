@@ -10,6 +10,7 @@ import { useAuth } from "@/app/auth"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { CurrencyInput } from "@/components/ui/currency-input"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -30,7 +31,11 @@ import {
 import { LogoBanco } from "@/shared/components/logo-banco"
 import { CabecalhoPagina } from "@/shared/components/cabecalho-pagina"
 import { bancosDisponiveis } from "@/shared/lib/bancos"
-import { formatarMoeda, obterSimboloMoeda } from "@/shared/lib/formatadores"
+import {
+  formatarMoeda,
+  obterSimboloMoeda,
+  parseValorDigitado,
+} from "@/shared/lib/formatadores"
 import type { Conta } from "@/shared/types/financeiro"
 
 import { criarContaApi, excluirContaApi, listarContasApi } from "@/features/contas/api/contas-api"
@@ -39,7 +44,13 @@ const schemaConta = z.object({
   nome: z.string().min(2, "Informe o nome da conta"),
   tipo: z.enum(["CORRENTE", "POUPANCA", "INVESTIMENTO", "CARTEIRA", "CRIPTO"]),
   instituicao: z.string().min(2, "Informe a instituição"),
-  saldoAtual: z.string().min(1, "Informe o saldo inicial"),
+  saldoAtual: z
+    .string()
+    .min(1, "Informe o saldo inicial")
+    .refine(
+      (valor) => Number.isFinite(parseValorDigitado(valor)),
+      "Informe um saldo inicial válido"
+    ),
 })
 
 type FormularioConta = z.infer<typeof schemaConta>
@@ -154,7 +165,7 @@ export function PaginaContas() {
       nome: valores.nome,
       tipo: valores.tipo,
       instituicao: valores.instituicao,
-      saldoAtual: Number(valores.saldoAtual),
+      saldoAtual: parseValorDigitado(valores.saldoAtual),
     })
   }
 
@@ -263,11 +274,17 @@ export function PaginaContas() {
 
                   <div className="space-y-1.5">
                     <Label className="text-xs font-medium">Saldo inicial em {moeda}</Label>
-                    <Input
-                      type="number"
-                      step="0.01"
-                      placeholder={`${obterSimboloMoeda(moeda)} 0,00`}
-                      {...register("saldoAtual")}
+                    <Controller
+                      control={control}
+                      name="saldoAtual"
+                      render={({ field }) => (
+                        <CurrencyInput
+                          allowNegative
+                          placeholder={`${obterSimboloMoeda(moeda)} 0,00`}
+                          value={field.value}
+                          onValueChange={field.onChange}
+                        />
+                      )}
                     />
                     {errors.saldoAtual ? (
                       <p className="text-xs text-destructive">{errors.saldoAtual.message}</p>

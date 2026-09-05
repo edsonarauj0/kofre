@@ -1,5 +1,6 @@
 import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
+import { useNavigate } from "react-router-dom"
 import {
   Area,
   AreaChart,
@@ -18,11 +19,17 @@ import {
   YAxis,
 } from "recharts"
 import {
+  IconAlertTriangle,
+  IconCalendarMonth,
+  IconCheck,
   IconChevronRight,
+  IconClock,
   IconCreditCard,
+  IconGripVertical,
   IconLayoutGrid,
+  IconReceipt2,
+  IconRepeat,
   IconTarget,
-  IconTrendingUp,
 } from "@tabler/icons-react"
 
 import { useAuth } from "@/app/auth"
@@ -44,6 +51,11 @@ import {
 } from "@/components/ui/select"
 import { listarContasApi } from "@/features/contas/api/contas-api"
 import {
+  listarHistoricoImportacaoFaturaApi,
+  type HistoricoImportacaoFaturaApi,
+} from "@/features/ia/api/importacao-fatura-api"
+import { useTransacaoExplorer } from "@/features/transacoes/components/transacao-explorer"
+import {
   listarCategoriasApi,
   listarTransacoesApi,
 } from "@/features/transacoes/api/transacoes-api"
@@ -55,8 +67,11 @@ import {
   formatarPercentual,
   obterSimboloMoeda,
 } from "@/shared/lib/formatadores"
+import type { Conta, Transacao } from "@/shared/types/financeiro"
 
 const CHAVE_VISIBILIDADE_DASHBOARD = "kofre.dashboard.sections.v1"
+const CHAVE_ORDEM_DASHBOARD = "kofre.dashboard.order.v1"
+const CHAVE_TAMANHO_DASHBOARD = "kofre.dashboard.size.v1"
 
 const paletaCategorias = [
   "#8A93A5",
@@ -86,6 +101,28 @@ type SectionId =
   | "despesas-grupo"
 
 type ConfiguracaoSecoes = Record<SectionId, boolean>
+type AreaDashboard = "hero" | "detail"
+type OrdemDashboard = Record<AreaDashboard, SectionId[]>
+type TamanhoCardDashboard = "padrao" | "largo"
+type TamanhoDashboard = Partial<Record<SectionId, TamanhoCardDashboard>>
+
+type CompromissoDashboard = {
+  id: string
+  titulo: string
+  descricao: string
+  valor: number
+  dataVencimento: string
+  dataPagamento: string | null
+  dataAgendamentoPagamento: string | null
+  statusPagamento: NonNullable<Transacao["statusPagamento"]>
+  origem: "despesa" | "fatura_cartao"
+  contaNome: string
+  contaInstituicao?: string
+  recorrente: boolean
+  parcelada: boolean
+  vencida: boolean
+  diasParaVencer: number | null
+}
 
 const configuracaoPadrao: ConfiguracaoSecoes = {
   saldo: true,
@@ -130,7 +167,7 @@ const secoesConfiguraveis: Array<{
   {
     id: "comparacao",
     titulo: "Comparacao 30 dias",
-    descricao: "Linha acumulada entre mes atual e anterior.",
+    descricao: "Linha acumulada entre o mes escolhido e o anterior.",
   },
   {
     id: "categorias",
@@ -139,8 +176,8 @@ const secoesConfiguraveis: Array<{
   },
   {
     id: "orcamento",
-    titulo: "Orcamento",
-    descricao: "Estado vazio para criacao de budgets.",
+    titulo: "Planner do Mes",
+    descricao: "Plano de acao para vencimentos e recorrencias.",
   },
   {
     id: "revisar",
@@ -187,6 +224,17 @@ const detailSections: SectionId[] = [
   "despesas-grupo",
 ]
 
+const ordemDashboardPadrao: OrdemDashboard = {
+  hero: heroSections,
+  detail: detailSections,
+}
+
+const tamanhoDashboardPadrao: TamanhoDashboard = {
+  comparacao: "largo",
+  "principais-categorias": "largo",
+  "despesas-grupo": "largo",
+}
+
 const nomesTipoConta: Record<string, string> = {
   corrente: "Conta Corrente",
   poupanca: "Poupanca",
@@ -196,6 +244,17 @@ const nomesTipoConta: Record<string, string> = {
   cripto: "Cripto",
 }
 
+const CATEGORIA_REVISAO_IA = "para revisar ia"
+const CATEGORIA_FALLBACK_IMPORTACAO_IA = "compras diversas"
+
+function normalizarTexto(valor?: string | null) {
+  return (valor ?? "")
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .trim()
+    .toLowerCase()
+}
+
 function obterDataLocal(dataIso: string) {
   const [ano, mes, dia] = dataIso.split("-").map(Number)
   return new Date(ano ?? 0, (mes ?? 1) - 1, dia ?? 1)
@@ -203,6 +262,90 @@ function obterDataLocal(dataIso: string) {
 
 function obterInicioMes(data: Date) {
   return new Date(data.getFullYear(), data.getMonth(), 1)
+}
+
+function normalizarIso(data: Date) {
+  const ano = data.getFullYear()
+  const mes = String(data.getMonth() + 1).padStart(2, "0")
+  const dia = String(data.getDate()).padStart(2, "0")
+  return `${ano}-${mes}-${dia}`
+}
+
+function calcularReferenciaFaturaCartao(
+  dataLancamento: string,
+  diaFechamento?: number | null
+) {
+  const data = obterDataLocal(dataLancamento)
+
+  if (!diaFechamento) {
+    return new Date(data.getFullYear(), data.getMonth(), 1)
+  }
+
+  let anoFatura = data.getFullYear()
+  let mesFatura = data.getMonth() + 1
+
+  if (data.getDate() > diaFechamento) {
+    mesFatura += 1
+    if (mesFatura > 12) {
+      mesFatura = 1
+      anoFatura += 1
+    }
+  }
+
+  return new Date(anoFatura, mesFatura - 1, 1)
+}
+
+function calcularDataVencimentoCartao(
+  dataLancamento: string,
+  diaFechamento?: number | null,
+  diaVencimento?: number | null
+) {
+  const referencia = calcularReferenciaFaturaCartao(
+    dataLancamento,
+    diaFechamento
+  )
+  const ultimoDiaMes = new Date(
+    referencia.getFullYear(),
+    referencia.getMonth() + 1,
+    0
+  ).getDate()
+  const dia = Math.max(1, Math.min(diaVencimento ?? 1, ultimoDiaMes))
+
+  return normalizarIso(
+    new Date(referencia.getFullYear(), referencia.getMonth(), dia)
+  )
+}
+
+function calcularDataRecorrenteMensal(
+  dataBase: string,
+  diaRecorrenciaMensal: number,
+  mesReferencia: Date
+) {
+  const base = obterDataLocal(dataBase)
+  const inicioMesBase = new Date(base.getFullYear(), base.getMonth(), 1)
+  const inicioMesReferencia = new Date(
+    mesReferencia.getFullYear(),
+    mesReferencia.getMonth(),
+    1
+  )
+
+  if (inicioMesReferencia.getTime() < inicioMesBase.getTime()) {
+    return dataBase
+  }
+
+  const ultimoDiaMes = new Date(
+    mesReferencia.getFullYear(),
+    mesReferencia.getMonth() + 1,
+    0
+  ).getDate()
+
+  return normalizarIso(
+    new Date(
+      mesReferencia.getFullYear(),
+      mesReferencia.getMonth(),
+      Math.min(Math.max(diaRecorrenciaMensal, 1), ultimoDiaMes)
+    )
+  )
 }
 
 function adicionarMes(data: Date, quantidade: number) {
@@ -216,6 +359,108 @@ function formatarRotuloMes(data: Date) {
   })
     .format(data)
     .replace(".", "")
+}
+
+function obterChaveMes(data: Date) {
+  return `${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, "0")}`
+}
+
+function estaNoMesmoMesAno(dataIso: string, mesReferencia: Date) {
+  const data = obterDataLocal(dataIso)
+  return (
+    data.getFullYear() === mesReferencia.getFullYear() &&
+    data.getMonth() === mesReferencia.getMonth()
+  )
+}
+
+function obterStatusPagamentoDashboard(
+  transacao: Transacao,
+  mesReferencia?: Date
+) {
+  const statusBase =
+    transacao.statusPagamento ?? (transacao.tipo === "despesa" ? "PENDENTE" : "PAGO")
+
+  if (transacao.tipo !== "despesa") {
+    return statusBase
+  }
+
+  if (
+    statusBase === "PAGO" &&
+    !transacao.dataPagamento &&
+    !transacao.contaPagamentoId &&
+    (Boolean(transacao.dataVencimento) ||
+      Boolean(transacao.recorrente) ||
+      Boolean(transacao.parcelada) ||
+      transacao.contaTipo === "cartao_credito")
+  ) {
+    return "PENDENTE"
+  }
+
+  if (mesReferencia && transacao.recorrente && transacao.diaRecorrenciaMensal) {
+    if (statusBase === "PAGO") {
+      return transacao.dataPagamento &&
+        estaNoMesmoMesAno(transacao.dataPagamento, mesReferencia)
+        ? "PAGO"
+        : "PENDENTE"
+    }
+
+    if (statusBase === "AGENDADO") {
+      return transacao.dataAgendamentoPagamento &&
+        estaNoMesmoMesAno(transacao.dataAgendamentoPagamento, mesReferencia)
+        ? "AGENDADO"
+        : "PENDENTE"
+    }
+  }
+
+  return statusBase
+}
+
+function compromissoEstaEmAlerta(item: CompromissoDashboard) {
+  if (item.statusPagamento === "PAGO") {
+    return false
+  }
+
+  return item.diasParaVencer !== null && item.diasParaVencer <= 2
+}
+
+function obterVariantCompromisso(item: CompromissoDashboard) {
+  if (item.vencida || compromissoEstaEmAlerta(item)) {
+    return "destructive" as const
+  }
+
+  switch (item.statusPagamento) {
+    case "AGENDADO":
+      return "secondary" as const
+    case "PAGO":
+      return "success" as const
+    case "PENDENTE":
+    default:
+      return "warning" as const
+  }
+}
+
+function obterRotuloCompromisso(item: CompromissoDashboard) {
+  if (item.vencida) {
+    return "Vencido"
+  }
+
+  if (
+    item.statusPagamento !== "PAGO" &&
+    item.diasParaVencer !== null &&
+    item.diasParaVencer <= 2
+  ) {
+    return "Vence logo"
+  }
+
+  switch (item.statusPagamento) {
+    case "AGENDADO":
+      return "Agendado"
+    case "PAGO":
+      return "Pago"
+    case "PENDENTE":
+    default:
+      return "A pagar"
+  }
 }
 
 function obterEmojiCategoria(categoria: string) {
@@ -267,6 +512,140 @@ function lerConfiguracaoSecoes() {
   } catch {
     return configuracaoPadrao
   }
+}
+
+function normalizarOrdemSecoes(ordemSalva: SectionId[] | undefined, base: SectionId[]) {
+  const ordemValida = (ordemSalva ?? []).filter((item, indice, array) => {
+    return base.includes(item) && array.indexOf(item) === indice
+  })
+
+  return [...ordemValida, ...base.filter((item) => !ordemValida.includes(item))]
+}
+
+function lerOrdemDashboard() {
+  try {
+    if (typeof window === "undefined") {
+      return ordemDashboardPadrao
+    }
+
+    const salvo = window.localStorage.getItem(CHAVE_ORDEM_DASHBOARD)
+    if (!salvo) {
+      return ordemDashboardPadrao
+    }
+
+    const parsed = JSON.parse(salvo) as Partial<OrdemDashboard>
+    return {
+      hero: normalizarOrdemSecoes(parsed.hero, heroSections),
+      detail: normalizarOrdemSecoes(parsed.detail, detailSections),
+    }
+  } catch {
+    return ordemDashboardPadrao
+  }
+}
+
+function lerTamanhoDashboard() {
+  try {
+    if (typeof window === "undefined") {
+      return tamanhoDashboardPadrao
+    }
+
+    const salvo = window.localStorage.getItem(CHAVE_TAMANHO_DASHBOARD)
+    if (!salvo) {
+      return tamanhoDashboardPadrao
+    }
+
+    const parsed = JSON.parse(salvo) as TamanhoDashboard
+    return {
+      ...tamanhoDashboardPadrao,
+      ...parsed,
+    }
+  } catch {
+    return tamanhoDashboardPadrao
+  }
+}
+
+function obterClasseTamanhoCard(
+  area: AreaDashboard,
+  tamanho: TamanhoCardDashboard | undefined
+) {
+  if (area !== "detail") {
+    return ""
+  }
+
+  return tamanho === "largo" ? "xl:col-span-2" : ""
+}
+
+function DashboardOrdenavelSlot({
+  area,
+  sectionId,
+  order,
+  dragAtivo,
+  tamanho,
+  onAlternarTamanho,
+  onDragStart,
+  onDragEnd,
+  onDragOver,
+  onDrop,
+  className,
+  children,
+}: {
+  area: AreaDashboard
+  sectionId: SectionId
+  order: number
+  dragAtivo: { area: AreaDashboard; sectionId: SectionId } | null
+  tamanho?: TamanhoCardDashboard
+  onAlternarTamanho?: (sectionId: SectionId) => void
+  onDragStart: (area: AreaDashboard, sectionId: SectionId) => void
+  onDragEnd: () => void
+  onDragOver: (event: React.DragEvent<HTMLDivElement>) => void
+  onDrop: (area: AreaDashboard, sectionId: SectionId) => void
+  className?: string
+  children: React.ReactNode
+}) {
+  const estaArrastando =
+    dragAtivo?.area === area && dragAtivo.sectionId === sectionId
+  const podeReceber =
+    dragAtivo?.area === area && dragAtivo.sectionId !== sectionId
+
+  return (
+    <div
+      style={{ order }}
+      onDragOver={onDragOver}
+      onDrop={() => onDrop(area, sectionId)}
+      className={cn(
+        "group/slot relative min-w-0 transition-all",
+        podeReceber && "rounded-lg outline-2 outline-primary/30 outline-dashed",
+        estaArrastando && "scale-[0.99] opacity-65",
+        className
+      )}
+    >
+      {area === "detail" && onAlternarTamanho ? (
+        <button
+          type="button"
+          onClick={() => onAlternarTamanho(sectionId)}
+          className="absolute -top-2 left-4 z-10 inline-flex items-center gap-1 rounded-full border border-border/70 bg-background px-2.5 py-1 text-[11px] font-medium text-muted-foreground shadow-sm transition-colors hover:text-foreground"
+          title={
+            tamanho === "largo"
+              ? "Reduzir largura do card"
+              : "Expandir largura do card"
+          }
+        >
+          {tamanho === "largo" ? "2 col" : "1 col"}
+        </button>
+      ) : null}
+      <div
+        draggable
+        onDragStart={() => onDragStart(area, sectionId)}
+        onDragEnd={onDragEnd}
+        className="absolute -top-2 right-4 z-10 inline-flex cursor-grab items-center gap-1 rounded-full border border-border/70 bg-background px-2.5 py-1 text-[11px] font-medium text-muted-foreground shadow-sm transition-colors hover:text-foreground active:cursor-grabbing"
+        title="Arraste para reorganizar este card"
+      >
+        <IconGripVertical className="size-3.5" />
+        Arrastar
+      </div>
+      {children}
+    </div>
+  )
 }
 
 function CardBase({
@@ -562,10 +941,22 @@ function construirComparacaoAcumulada({
 
 export function PaginaDashboard() {
   const { nome, moeda } = useAuth()
+  const navigate = useNavigate()
+  const { abrirTransacao } = useTransacaoExplorer()
   const [modoComparacao, setModoComparacao] =
     React.useState<ModoComparacao>("despesa")
+  const [mesComparacaoSelecionado, setMesComparacaoSelecionado] =
+    React.useState(() => obterChaveMes(new Date()))
   const [configuracaoSecoes, setConfiguracaoSecoes] =
     React.useState<ConfiguracaoSecoes>(lerConfiguracaoSecoes)
+  const [ordemDashboard, setOrdemDashboard] =
+    React.useState<OrdemDashboard>(lerOrdemDashboard)
+  const [tamanhoDashboard, setTamanhoDashboard] =
+    React.useState<TamanhoDashboard>(lerTamanhoDashboard)
+  const [dragAtivo, setDragAtivo] = React.useState<{
+    area: AreaDashboard
+    sectionId: SectionId
+  } | null>(null)
   const [grupoSelecionado, setGrupoSelecionado] = React.useState("")
 
   const contasQuery = useQuery({
@@ -595,12 +986,57 @@ export function PaginaDashboard() {
     () => transacoesQuery.data ?? [],
     [transacoesQuery.data]
   )
+  const contasPorId = React.useMemo(
+    () => new Map(contas.map((conta) => [conta.id, conta])),
+    [contas]
+  )
+  const contasCartaoIds = React.useMemo(
+    () =>
+      contas
+        .filter((conta) => conta.tipo === "cartao_credito")
+        .map((conta) => conta.id)
+        .sort(),
+    [contas]
+  )
+
+  const historicoImportacoesQuery = useQuery({
+    queryKey: ["historico-importacao-fatura-dashboard", contasCartaoIds],
+    queryFn: async () => {
+      const historicos = await Promise.all(
+        contasCartaoIds.map((contaId) => listarHistoricoImportacaoFaturaApi(contaId))
+      )
+
+      return historicos.flat()
+    },
+    enabled: contasCartaoIds.length > 0,
+  })
+
+  const historicoImportacoes = historicoImportacoesQuery.data ?? []
+  const historicoImportacoesPorChave = React.useMemo(() => {
+    const mapa = new Map<string, HistoricoImportacaoFaturaApi>()
+
+    historicoImportacoes.forEach((importacao) => {
+      const chave = `${importacao.contaId}-${importacao.referencia}`
+      const existente = mapa.get(chave)
+
+      if (
+        !existente ||
+        new Date(importacao.importadoEm).getTime() >
+          new Date(existente.importadoEm).getTime()
+      ) {
+        mapa.set(chave, importacao)
+      }
+    })
+
+    return mapa
+  }, [historicoImportacoes])
 
   const agora = React.useMemo(() => new Date(), [])
   const hoje = React.useMemo(
     () => new Date(agora.getFullYear(), agora.getMonth(), agora.getDate()),
     [agora]
   )
+  const hojeIso = React.useMemo(() => normalizarIso(hoje), [hoje])
   const anoAtual = agora.getFullYear()
   const mesAtual = agora.getMonth()
   const inicioMesAtual = React.useMemo(
@@ -611,7 +1047,6 @@ export function PaginaDashboard() {
     () => new Date(anoAtual, mesAtual - 1, 1),
     [anoAtual, mesAtual]
   )
-  const diaAtual = Math.min(agora.getDate(), 30)
 
   const primeiroNome = nome?.split(" ").filter(Boolean)[0] ?? "de volta"
   const formatarValor = React.useCallback(
@@ -628,6 +1063,47 @@ export function PaginaDashboard() {
       ),
     [transacoes]
   )
+
+  const mesesDisponiveisComparacao = React.useMemo(() => {
+    const meses = new Map<string, Date>()
+
+    meses.set(obterChaveMes(inicioMesAtual), inicioMesAtual)
+
+    transacoes.forEach((item) => {
+      const inicioMes = obterInicioMes(obterDataLocal(item.data))
+      meses.set(obterChaveMes(inicioMes), inicioMes)
+    })
+
+    return Array.from(meses.values()).sort((a, b) => b.getTime() - a.getTime())
+  }, [inicioMesAtual, transacoes])
+
+  const chaveMesComparacaoEfetiva =
+    mesesDisponiveisComparacao.some(
+      (dataMes) => obterChaveMes(dataMes) === mesComparacaoSelecionado
+    )
+      ? mesComparacaoSelecionado
+      : obterChaveMes(mesesDisponiveisComparacao[0] ?? inicioMesAtual)
+
+  const mesComparacaoAtual = React.useMemo(
+    () =>
+      mesesDisponiveisComparacao.find(
+        (dataMes) => obterChaveMes(dataMes) === chaveMesComparacaoEfetiva
+      ) ?? inicioMesAtual,
+    [chaveMesComparacaoEfetiva, inicioMesAtual, mesesDisponiveisComparacao]
+  )
+
+  const mesComparacaoAnterior = React.useMemo(
+    () => adicionarMes(mesComparacaoAtual, -1),
+    [mesComparacaoAtual]
+  )
+
+  const diaAtual = React.useMemo(() => {
+    const mesmoMesAtual =
+      mesComparacaoAtual.getFullYear() === inicioMesAtual.getFullYear() &&
+      mesComparacaoAtual.getMonth() === inicioMesAtual.getMonth()
+
+    return mesmoMesAtual ? Math.min(agora.getDate(), 30) : 30
+  }, [agora, inicioMesAtual, mesComparacaoAtual])
 
   const transacoesDoMes = React.useMemo(
     () =>
@@ -650,23 +1126,51 @@ export function PaginaDashboard() {
     [inicioMesAnterior, transacoes]
   )
 
+  const transacoesComparacaoMes = React.useMemo(
+    () =>
+      transacoes.filter((item) => {
+        const data = obterDataLocal(item.data)
+        return (
+          data.getFullYear() === mesComparacaoAtual.getFullYear() &&
+          data.getMonth() === mesComparacaoAtual.getMonth()
+        )
+      }),
+    [mesComparacaoAtual, transacoes]
+  )
+
+  const transacoesComparacaoMesAnterior = React.useMemo(
+    () =>
+      transacoes.filter((item) => {
+        const data = obterDataLocal(item.data)
+        return (
+          data.getFullYear() === mesComparacaoAnterior.getFullYear() &&
+          data.getMonth() === mesComparacaoAnterior.getMonth()
+        )
+      }),
+    [mesComparacaoAnterior, transacoes]
+  )
+
   const despesas = transacoesDoMes
     .filter((item) => item.tipo === "despesa")
     .reduce((total, item) => total + item.valor, 0)
 
-  const saldoEmConta = contas.reduce(
+  const contasComuns = React.useMemo(
+    () => contas.filter((conta) => conta.tipo !== "cartao_credito"),
+    [contas]
+  )
+  const saldoEmConta = contasComuns.reduce(
     (total, conta) => total + conta.saldoAtual,
     0
   )
   const contasOrdenadas = React.useMemo(
-    () => [...contas].sort((a, b) => b.saldoAtual - a.saldoAtual),
-    [contas]
+    () => [...contasComuns].sort((a, b) => b.saldoAtual - a.saldoAtual),
+    [contasComuns]
   )
 
   const saldoPorTipoConta = React.useMemo(() => {
     const mapa = new Map<string, number>()
 
-    contas.forEach((conta) => {
+    contasComuns.forEach((conta) => {
       mapa.set(conta.tipo, (mapa.get(conta.tipo) ?? 0) + conta.saldoAtual)
     })
 
@@ -677,7 +1181,7 @@ export function PaginaDashboard() {
         valor,
       }))
       .sort((a, b) => b.valor - a.valor)
-  }, [contas])
+  }, [contasComuns])
 
   const cartoes = React.useMemo(() => {
     const contasCartao = contas.filter(
@@ -685,24 +1189,114 @@ export function PaginaDashboard() {
     )
 
     return contasCartao.map((conta) => {
-      const faturaAtual = transacoesDoMes
-        .filter((item) => item.contaId === conta.id && item.tipo === "despesa")
-        .reduce((total, item) => total + item.valor, 0)
+      const referenciaAtual = obterInicioMes(
+        calcularReferenciaFaturaCartao(
+          hoje.toISOString().slice(0, 10),
+          conta.diaFechamento
+        )
+      )
+
+      const emUsoAtual = transacoes
+        .filter((item) => item.contaId === conta.id)
+        .filter((item) => item.tipo !== "transferencia")
+        .filter((item) => {
+          const referencia = calcularReferenciaFaturaCartao(
+            item.data,
+            conta.diaFechamento
+          )
+          return referencia.getTime() >= referenciaAtual.getTime()
+        })
+        .reduce((total, item) => {
+          const impacto = item.tipo === "despesa" ? item.valor : -item.valor
+          return total + impacto
+        }, 0)
 
       return {
         id: conta.id,
         nome: conta.nome,
         instituicao: conta.instituicao,
-        limite: Math.abs(conta.saldoAtual),
-        faturaAtual,
+        limite: conta.limiteCredito ?? Math.abs(conta.saldoAtual),
+        emUsoAtual: Math.max(emUsoAtual, 0),
       }
     })
-  }, [contas, transacoesDoMes])
+  }, [contas, hoje, transacoes])
 
   const totalFaturas = cartoes.reduce(
-    (total, cartao) => total + cartao.faturaAtual,
+    (total, cartao) => total + cartao.emUsoAtual,
     0
   )
+
+  const entradasRecorrentesNoMes = React.useMemo(
+    () =>
+      transacoesDoMes
+        .filter(
+          (item) =>
+            item.tipo === "receita" &&
+            item.recorrente &&
+            item.contaTipo !== "cartao_credito"
+        )
+        .reduce((total, item) => total + item.valor, 0),
+    [transacoesDoMes]
+  )
+
+  const saidasEmContaNoMes = React.useMemo(
+    () =>
+      transacoesDoMes
+        .filter(
+          (item) =>
+            item.tipo === "despesa" && item.contaTipo !== "cartao_credito"
+        )
+        .reduce((total, item) => total + item.valor, 0),
+    [transacoesDoMes]
+  )
+
+  const contasPrevistasNoMes = React.useMemo(
+    () =>
+      transacoesDoMes
+        .filter((item) => {
+          const data = obterDataLocal(item.data)
+
+          return (
+            item.tipo === "despesa" &&
+            item.contaTipo !== "cartao_credito" &&
+            data.getTime() > hoje.getTime()
+          )
+        })
+        .reduce((total, item) => total + item.valor, 0),
+    [hoje, transacoesDoMes]
+  )
+
+  const valorRecorrenteJaConsumido = Math.min(
+    entradasRecorrentesNoMes,
+    saidasEmContaNoMes
+  )
+  const saldoComprometido = totalFaturas + contasPrevistasNoMes
+  const saldoLivreEstimado = saldoEmConta - saldoComprometido
+  const saldoLivreEstaNegativo = saldoLivreEstimado <= 0
+  const resumoSaldoComprometido = React.useMemo(() => {
+    if (valorRecorrenteJaConsumido > 0 && saldoLivreEstaNegativo) {
+      return `${formatarValor(valorRecorrenteJaConsumido)} do que entrou de recorrente neste mes ja saiu para outras contas, e o saldo atual segue totalmente comprometido.`
+    }
+
+    if (valorRecorrenteJaConsumido > 0) {
+      return `${formatarValor(valorRecorrenteJaConsumido)} do que entrou de recorrente neste mes ja saiu para outras contas.`
+    }
+
+    if (saldoComprometido > 0 && saldoLivreEstaNegativo) {
+      return `O saldo atual ja esta totalmente comprometido entre faturas e contas previstas.`
+    }
+
+    if (saldoComprometido > 0) {
+      return `${formatarValor(saldoComprometido)} do saldo atual ja tem destino entre faturas e contas previstas.`
+    }
+
+    return "Nenhum comprometimento extra identificado no dashboard agora."
+  }, [
+    formatarValor,
+    saldoComprometido,
+    saldoLivreEstaNegativo,
+    valorRecorrenteJaConsumido,
+  ])
 
   const investimentosNacionais = React.useMemo(
     () => contas.filter((conta) => conta.tipo === "investimento"),
@@ -714,24 +1308,356 @@ export function PaginaDashboard() {
   )
   const totalInvestimentosInternacionais = 0
 
+  const compromissosFinanceiros = React.useMemo<CompromissoDashboard[]>(() => {
+    const itensDespesa = transacoes
+      .filter((transacao) => transacao.tipo === "despesa")
+      .filter((transacao) => transacao.contaTipo !== "cartao_credito")
+      .filter(
+        (transacao) =>
+          Boolean(transacao.dataVencimento) ||
+          Boolean(transacao.diaRecorrenciaMensal) ||
+          Boolean(transacao.dataAgendamentoPagamento) ||
+          Boolean(transacao.dataPagamento) ||
+          Boolean(transacao.recorrente) ||
+          Boolean(transacao.parcelada) ||
+          obterStatusPagamentoDashboard(transacao, inicioMesAtual) !== "PAGO"
+      )
+      .map((transacao) => {
+        const dataVencimento =
+          transacao.recorrente && transacao.diaRecorrenciaMensal
+            ? calcularDataRecorrenteMensal(
+                transacao.dataVencimento ?? transacao.data,
+                transacao.diaRecorrenciaMensal,
+                inicioMesAtual
+              )
+            : (transacao.dataVencimento ?? transacao.data)
+        const statusPagamento = obterStatusPagamentoDashboard(
+          transacao,
+          inicioMesAtual
+        )
+        const diasParaVencer =
+          statusPagamento === "PAGO"
+            ? null
+            : Math.ceil(
+                (obterDataLocal(dataVencimento).getTime() - hoje.getTime()) /
+                  (1000 * 60 * 60 * 24)
+              )
+
+        return {
+          id: transacao.id,
+          titulo: transacao.descricao,
+          descricao: transacao.recorrente
+            ? "Despesa recorrente monitorada no mes"
+            : transacao.parcelada
+              ? "Parcela programada com vencimento"
+              : "Despesa com compromisso financeiro",
+          valor: transacao.valor,
+          dataVencimento,
+          dataPagamento: transacao.dataPagamento ?? null,
+          dataAgendamentoPagamento: transacao.dataAgendamentoPagamento ?? null,
+          statusPagamento,
+          origem: "despesa" as const,
+          contaNome: transacao.conta,
+          contaInstituicao: transacao.contaInstituicao,
+          recorrente: Boolean(transacao.recorrente),
+          parcelada: Boolean(transacao.parcelada),
+          vencida: statusPagamento !== "PAGO" && dataVencimento < hojeIso,
+          diasParaVencer,
+        }
+      })
+
+    const gruposFatura = new Map<
+      string,
+      {
+        conta: Conta
+        dataVencimento: string
+        referenciaChave: string
+        referenciaDescricao: string
+        itens: Transacao[]
+      }
+    >()
+
+    transacoes
+      .filter(
+        (transacao) =>
+          transacao.tipo === "despesa" &&
+          transacao.contaTipo === "cartao_credito"
+      )
+      .forEach((transacao) => {
+        const conta = transacao.contaId
+          ? contasPorId.get(transacao.contaId)
+          : undefined
+        if (!conta) {
+          return
+        }
+
+        const dataVencimento =
+          transacao.dataVencimento ??
+          calcularDataVencimentoCartao(
+            transacao.data,
+            conta.diaFechamento,
+            conta.diaVencimento
+          )
+
+        const referencia = calcularReferenciaFaturaCartao(
+          transacao.data,
+          conta.diaFechamento
+        )
+        const chaveReferencia = obterChaveMes(referencia)
+        const chaveGrupo = `${conta.id}-${dataVencimento}`
+        const grupoAtual = gruposFatura.get(chaveGrupo)
+
+        if (grupoAtual) {
+          grupoAtual.itens.push(transacao)
+          return
+        }
+
+        gruposFatura.set(chaveGrupo, {
+          conta,
+          dataVencimento,
+          referenciaChave: chaveReferencia,
+          referenciaDescricao: formatarRotuloMes(referencia),
+          itens: [transacao],
+        })
+      })
+
+    const itensFatura = Array.from(gruposFatura.entries()).map(
+      ([chaveGrupo, grupo]) => {
+        const valorTransacoes = grupo.itens.reduce(
+          (total, item) => total + item.valor,
+          0
+        )
+        const importacaoRelacionada = historicoImportacoesPorChave.get(
+          `${grupo.conta.id}-${grupo.referenciaChave}`
+        )
+        const valorFaturaImportada =
+          importacaoRelacionada?.totalFatura ??
+          importacaoRelacionada?.valorImportadoPdf ??
+          null
+        const valor = valorFaturaImportada ?? valorTransacoes
+        const todosPagos = grupo.itens.every(
+          (item) =>
+            obterStatusPagamentoDashboard(item, inicioMesAtual) === "PAGO"
+        )
+        const existePendente = grupo.itens.some(
+          (item) =>
+            obterStatusPagamentoDashboard(item, inicioMesAtual) === "PENDENTE"
+        )
+        const statusPagamento: CompromissoDashboard["statusPagamento"] =
+          todosPagos ? "PAGO" : existePendente ? "PENDENTE" : "AGENDADO"
+        const datasPagamento = grupo.itens
+          .map((item) => item.dataPagamento)
+          .filter(Boolean) as string[]
+        const datasAgendamento = grupo.itens
+          .map((item) => item.dataAgendamentoPagamento)
+          .filter(Boolean) as string[]
+        const diasParaVencer =
+          statusPagamento === "PAGO"
+            ? null
+            : Math.ceil(
+                (obterDataLocal(grupo.dataVencimento).getTime() -
+                  hoje.getTime()) /
+                  (1000 * 60 * 60 * 24)
+              )
+
+        return {
+          id: chaveGrupo,
+          titulo: `Fatura ${grupo.conta.nome}`,
+          descricao: `${grupo.itens.length} compra(s) consolidadas em ${grupo.referenciaDescricao}`,
+          valor,
+          dataVencimento: grupo.dataVencimento,
+          dataPagamento:
+            datasPagamento.length > 0
+              ? [...datasPagamento].sort((a, b) => b.localeCompare(a))[0]
+              : null,
+          dataAgendamentoPagamento:
+            datasAgendamento.length > 0
+              ? [...datasAgendamento].sort((a, b) => a.localeCompare(b))[0]
+              : null,
+          statusPagamento,
+          origem: "fatura_cartao" as const,
+          contaNome: grupo.conta.nome,
+          contaInstituicao: grupo.conta.instituicao,
+          recorrente: true,
+          parcelada: grupo.itens.some((item) => item.parcelada),
+          vencida: statusPagamento !== "PAGO" && grupo.dataVencimento < hojeIso,
+          diasParaVencer,
+        }
+      }
+    )
+
+    return [...itensDespesa, ...itensFatura]
+  }, [
+    contasPorId,
+    historicoImportacoesPorChave,
+    hoje,
+    hojeIso,
+    inicioMesAtual,
+    transacoes,
+  ])
+
+  const compromissosDoMes = React.useMemo(
+    () =>
+      compromissosFinanceiros
+        .filter((item) => estaNoMesmoMesAno(item.dataVencimento, inicioMesAtual))
+        .sort((a, b) => a.dataVencimento.localeCompare(b.dataVencimento)),
+    [compromissosFinanceiros, inicioMesAtual]
+  )
+
+  const compromissosPendentesMes = React.useMemo(
+    () =>
+      compromissosDoMes.filter((item) => item.statusPagamento === "PENDENTE"),
+    [compromissosDoMes]
+  )
+  const compromissosAgendadosMes = React.useMemo(
+    () =>
+      compromissosDoMes.filter((item) => item.statusPagamento === "AGENDADO"),
+    [compromissosDoMes]
+  )
+  const compromissosPagosMes = React.useMemo(
+    () => compromissosDoMes.filter((item) => item.statusPagamento === "PAGO"),
+    [compromissosDoMes]
+  )
+  const compromissosVencidosMes = React.useMemo(
+    () => compromissosDoMes.filter((item) => item.vencida),
+    [compromissosDoMes]
+  )
+  const totalPendenciasMes = React.useMemo(
+    () =>
+      compromissosPendentesMes.reduce((total, item) => total + item.valor, 0),
+    [compromissosPendentesMes]
+  )
+  const totalAgendadoMes = React.useMemo(
+    () =>
+      compromissosAgendadosMes.reduce((total, item) => total + item.valor, 0),
+    [compromissosAgendadosMes]
+  )
+  const totalPagoMes = React.useMemo(
+    () => compromissosPagosMes.reduce((total, item) => total + item.valor, 0),
+    [compromissosPagosMes]
+  )
+  const totalVencidoMes = React.useMemo(
+    () =>
+      compromissosVencidosMes.reduce((total, item) => total + item.valor, 0),
+    [compromissosVencidosMes]
+  )
+  const recorrenciasDoMes = React.useMemo(
+    () =>
+      compromissosDoMes.filter(
+        (item) => item.origem === "despesa" && (item.recorrente || item.parcelada)
+      ),
+    [compromissosDoMes]
+  )
+  const totalRecorrenciasMes = React.useMemo(
+    () => recorrenciasDoMes.reduce((total, item) => total + item.valor, 0),
+    [recorrenciasDoMes]
+  )
+  const proximosCompromissos = React.useMemo(() => {
+    const candidatos = compromissosFinanceiros
+      .filter((item) => item.statusPagamento !== "PAGO")
+      .sort((a, b) => a.dataVencimento.localeCompare(b.dataVencimento))
+
+    const prioritarios = candidatos.filter(
+      (item) =>
+        item.vencida ||
+        (item.diasParaVencer !== null && item.diasParaVencer <= 15)
+    )
+
+    return (prioritarios.length > 0 ? prioritarios : candidatos).slice(0, 5)
+  }, [compromissosFinanceiros])
+  const compromissosDosProximos7Dias = React.useMemo(
+    () =>
+      compromissosFinanceiros
+        .filter((item) => item.statusPagamento !== "PAGO")
+        .filter(
+          (item) =>
+            item.diasParaVencer !== null &&
+            item.diasParaVencer >= 0 &&
+            item.diasParaVencer <= 7
+        ),
+    [compromissosFinanceiros]
+  )
+  const saidaProximos7Dias = React.useMemo(
+    () =>
+      compromissosDosProximos7Dias.reduce((total, item) => total + item.valor, 0),
+    [compromissosDosProximos7Dias]
+  )
+  const saldoProjetado7Dias = saldoEmConta - saidaProximos7Dias
+  const resumoExecucaoMes = React.useMemo(() => {
+    if (compromissosVencidosMes.length > 0) {
+      return {
+        titulo: `${compromissosVencidosMes.length} vencimento(s) pedem acao imediata`,
+        descricao: `${formatarValor(totalVencidoMes)} ja passou da data e pode pressionar seu caixa ou gerar encargos.`,
+        classe: "border-destructive/25 bg-destructive/5",
+      }
+    }
+
+    const alertas = compromissosDoMes.filter(
+      (item) =>
+        item.statusPagamento !== "PAGO" &&
+        item.diasParaVencer !== null &&
+        item.diasParaVencer >= 0 &&
+        item.diasParaVencer <= 2
+    )
+
+    if (alertas.length > 0) {
+      return {
+        titulo: `${alertas.length} compromisso(s) vencem nos proximos 2 dias`,
+        descricao: `${formatarValor(alertas.reduce((total, item) => total + item.valor, 0))} ainda precisa de definicao entre pagar ou agendar.`,
+        classe: "border-amber-500/25 bg-amber-500/5",
+      }
+    }
+
+    if (compromissosPendentesMes.length > 0) {
+      return {
+        titulo: "Seu mes esta organizado, mas ainda aberto",
+        descricao: `${formatarValor(totalPendenciasMes)} segue como a pagar e ${formatarValor(totalAgendadoMes)} ja esta programado.`,
+        classe: "border-primary/20 bg-primary/5",
+      }
+    }
+
+    return {
+      titulo: "Compromissos do mes sob controle",
+      descricao: "Tudo que venceu neste periodo ja foi pago ou esta devidamente programado.",
+      classe: "border-emerald-500/25 bg-emerald-500/5",
+    }
+  }, [
+    compromissosDoMes,
+    compromissosPendentesMes,
+    compromissosVencidosMes,
+    formatarValor,
+    totalAgendadoMes,
+    totalPendenciasMes,
+    totalVencidoMes,
+  ])
+
   const transacoesParaRevisarBase = React.useMemo(
     () =>
       transacoesOrdenadas.filter(
-        (item) =>
-          !item.categoriaId ||
-          !item.categoria ||
-          item.categoria.toLowerCase() === "sem categoria"
+        (item) => {
+          const categoriaNormalizada = normalizarTexto(item.categoria)
+          const observacaoNormalizada = normalizarTexto(item.observacao)
+
+          if (!item.categoriaId || !item.categoria || categoriaNormalizada === "sem categoria") {
+            return true
+          }
+
+          if (categoriaNormalizada === CATEGORIA_REVISAO_IA) {
+            return true
+          }
+
+          return (
+            categoriaNormalizada === CATEGORIA_FALLBACK_IMPORTACAO_IA &&
+            observacaoNormalizada.includes("importado da fatura")
+          )
+        }
       ),
     [transacoesOrdenadas]
   )
 
   const transacoesParaRevisar = React.useMemo(
-    () =>
-      (transacoesParaRevisarBase.length > 0
-        ? transacoesParaRevisarBase
-        : transacoesOrdenadas
-      ).slice(0, 6),
-    [transacoesOrdenadas, transacoesParaRevisarBase]
+    () => transacoesParaRevisarBase.slice(0, 6),
+    [transacoesParaRevisarBase]
   )
 
   const gastosPorCategoria = React.useMemo(() => {
@@ -915,10 +1841,15 @@ export function PaginaDashboard() {
     return construirComparacaoAcumulada({
       diaAtual,
       modoComparacao,
-      transacoesDoMes,
-      transacoesMesAnterior,
+      transacoesDoMes: transacoesComparacaoMes,
+      transacoesMesAnterior: transacoesComparacaoMesAnterior,
     })
-  }, [diaAtual, modoComparacao, transacoesDoMes, transacoesMesAnterior])
+  }, [
+    diaAtual,
+    modoComparacao,
+    transacoesComparacaoMes,
+    transacoesComparacaoMesAnterior,
+  ])
 
   const valorAtualComparacao =
     [...comparacaoAcumulada].reverse().find((item) => item.atual !== null)
@@ -940,6 +1871,8 @@ export function PaginaDashboard() {
   const diferencaComparacao = Math.abs(
     valorAnteriorComparacao - valorAtualComparacao
   )
+  const rotuloMesAtualComparacao = formatarRotuloMes(mesComparacaoAtual)
+  const rotuloMesAnteriorComparacao = formatarRotuloMes(mesComparacaoAnterior)
   const tituloComparacao =
     modoComparacao === "despesa"
       ? "Comparacao Gastos Acumulados 30 dias"
@@ -956,13 +1889,87 @@ export function PaginaDashboard() {
     )
   }, [configuracaoSecoes])
 
-  const secoesHeroVisiveis = heroSections.filter((id) => configuracaoSecoes[id])
-  const secoesDetalheVisiveis = detailSections.filter(
+  React.useEffect(() => {
+    if (typeof window === "undefined") {
+      return
+    }
+
+    window.localStorage.setItem(
+      CHAVE_ORDEM_DASHBOARD,
+      JSON.stringify(ordemDashboard)
+    )
+  }, [ordemDashboard])
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") {
+      return
+    }
+
+    window.localStorage.setItem(
+      CHAVE_TAMANHO_DASHBOARD,
+      JSON.stringify(tamanhoDashboard)
+    )
+  }, [tamanhoDashboard])
+
+  const secoesHeroVisiveis = ordemDashboard.hero.filter(
     (id) => configuracaoSecoes[id]
+  )
+  const secoesDetalheVisiveis = ordemDashboard.detail.filter(
+    (id) => configuracaoSecoes[id]
+  )
+  const ordemHeroMap = React.useMemo(
+    () =>
+      new Map(
+        ordemDashboard.hero.map((sectionId, indice) => [sectionId, indice] as const)
+      ),
+    [ordemDashboard.hero]
+  )
+  const ordemDetalheMap = React.useMemo(
+    () =>
+      new Map(
+        ordemDashboard.detail.map((sectionId, indice) => [sectionId, indice] as const)
+      ),
+    [ordemDashboard.detail]
   )
   const totalWidgetsAtivos = secoesConfiguraveis.filter(
     ({ id }) => configuracaoSecoes[id]
   ).length
+
+  function handleDragStart(area: AreaDashboard, sectionId: SectionId) {
+    setDragAtivo({ area, sectionId })
+  }
+
+  function handleDragEnd() {
+    setDragAtivo(null)
+  }
+
+  function handleDrop(area: AreaDashboard, destinoId: SectionId) {
+    if (!dragAtivo || dragAtivo.area !== area || dragAtivo.sectionId === destinoId) {
+      setDragAtivo(null)
+      return
+    }
+
+    setOrdemDashboard((atual) => {
+      const origem = atual[area]
+      const semOrigem = origem.filter((item) => item !== dragAtivo.sectionId)
+      const indiceDestino = semOrigem.indexOf(destinoId)
+      const proximaOrdem = [...semOrigem]
+      proximaOrdem.splice(indiceDestino, 0, dragAtivo.sectionId)
+
+      return {
+        ...atual,
+        [area]: proximaOrdem,
+      }
+    })
+    setDragAtivo(null)
+  }
+
+  function handleAlternarTamanho(sectionId: SectionId) {
+    setTamanhoDashboard((atual) => ({
+      ...atual,
+      [sectionId]: atual[sectionId] === "largo" ? "padrao" : "largo",
+    }))
+  }
 
   const cardsHero: Record<SectionId, React.ReactNode> = {
     saldo: (
@@ -973,12 +1980,43 @@ export function PaginaDashboard() {
               {formatarValor(saldoEmConta)}
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              {contas.length} contas • Atualizado agora
+              {contasComuns.length} contas • Atualizado agora
             </p>
           </div>
 
-          <div className="space-y-3 border-t border-border/40 pt-3">
-            {contasOrdenadas.slice(0, 2).map((conta) => (
+          <div
+            className={cn(
+              "rounded-lg border px-3 py-3",
+              saldoLivreEstaNegativo
+                ? "border-amber-500/30 bg-amber-500/5"
+                : "border-emerald-500/30 bg-emerald-500/5"
+            )}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
+                  Saldo livre
+                </p>
+                <p className="mt-1 text-lg font-semibold text-foreground">
+                  {formatarValor(saldoLivreEstimado)}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
+                  Comprometido
+                </p>
+                <p className="mt-1 text-sm font-semibold text-foreground">
+                  {formatarValor(saldoComprometido)}
+                </p>
+              </div>
+            </div>
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">
+              {resumoSaldoComprometido}
+            </p>
+          </div>
+
+          <div className="max-h-[240px] space-y-3 overflow-y-auto border-t border-border/40 pt-3 pr-1">
+            {contasOrdenadas.map((conta) => (
               <div
                 key={conta.id}
                 className="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted/40"
@@ -1038,13 +2076,14 @@ export function PaginaDashboard() {
                 {formatarValor(totalFaturas)}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                {cartoes.length} cartoes monitorados neste ciclo
+                {cartoes.length} cartoes monitorados no uso atual do limite
               </p>
             </div>
-            {cartoes.slice(0, 3).map((cartao) => {
+            <div className="max-h-[260px] space-y-3 overflow-y-auto pr-1">
+            {cartoes.map((cartao) => {
               const percentual =
                 cartao.limite > 0
-                  ? (cartao.faturaAtual / cartao.limite) * 100
+                  ? (cartao.emUsoAtual / cartao.limite) * 100
                   : 0
 
               return (
@@ -1058,28 +2097,110 @@ export function PaginaDashboard() {
                         {cartao.nome}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {Math.round(percentual)}% do limite
+                        {Math.round(percentual)}% do limite em uso
                       </p>
                     </div>
                     <span className="text-sm font-semibold text-foreground">
-                      {formatarValor(cartao.faturaAtual)}
+                      {formatarValor(cartao.emUsoAtual)}
                     </span>
                   </div>
                 </div>
               )
             })}
+            </div>
           </div>
         )}
       </HeroMetricCard>
     ),
     "investimentos-nacionais": (
-      <HeroMetricCard titulo="Investimentos Nacionais">
+      <HeroMetricCard titulo={investimentosNacionais.length > 0 ? "Investimentos Nacionais" : "Agenda do Mes"}>
         {investimentosNacionais.length === 0 ? (
-          <EstadoVazioCard
-            titulo="Nenhum investimento"
-            descricao="Conecte suas contas de investimento"
-            icon={<IconTrendingUp className="size-6" />}
-          />
+          <div className="space-y-4">
+            <div>
+              <p className="text-2xl font-semibold tracking-tight text-foreground">
+                {formatarValor(totalPendenciasMes + totalAgendadoMes)}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {compromissosDoMes.filter((item) => item.statusPagamento !== "PAGO").length} compromisso(s) ainda dependem de voce neste mes
+              </p>
+            </div>
+
+            <div className={cn("rounded-lg border px-3 py-3", resumoExecucaoMes.classe)}>
+              <p className="text-sm font-semibold text-foreground">
+                {resumoExecucaoMes.titulo}
+              </p>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                {resumoExecucaoMes.descricao}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-md border border-amber-500/20 bg-amber-500/5 p-3">
+                <p className="text-[11px] uppercase tracking-[0.18em] text-amber-700/80 dark:text-amber-300/80">
+                  A pagar
+                </p>
+                <p className="mt-1 text-base font-semibold text-foreground">
+                  {formatarValor(totalPendenciasMes)}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {compromissosPendentesMes.length} item(ns)
+                </p>
+              </div>
+              <div className="rounded-md border border-slate-500/20 bg-slate-500/5 p-3">
+                <p className="text-[11px] uppercase tracking-[0.18em] text-slate-600 dark:text-slate-300">
+                  Agendado
+                </p>
+                <p className="mt-1 text-base font-semibold text-foreground">
+                  {formatarValor(totalAgendadoMes)}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {compromissosAgendadosMes.length} item(ns)
+                </p>
+              </div>
+              <div className="rounded-md border border-emerald-500/20 bg-emerald-500/5 p-3">
+                <p className="text-[11px] uppercase tracking-[0.18em] text-emerald-700 dark:text-emerald-300">
+                  Pago
+                </p>
+                <p className="mt-1 text-base font-semibold text-foreground">
+                  {formatarValor(totalPagoMes)}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {compromissosPagosMes.length} item(ns)
+                </p>
+              </div>
+              <div className="rounded-md border border-destructive/20 bg-destructive/5 p-3">
+                <p className="text-[11px] uppercase tracking-[0.18em] text-destructive/85">
+                  Vencido
+                </p>
+                <p className="mt-1 text-base font-semibold text-foreground">
+                  {formatarValor(totalVencidoMes)}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {compromissosVencidosMes.length} item(ns)
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2 border-t border-border/40 pt-3">
+              <Button
+                size="sm"
+                className="h-9 rounded-md"
+                onClick={() => navigate("/agenda-financeira")}
+              >
+                <IconCalendarMonth className="size-4" />
+                Abrir agenda
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-9 rounded-md"
+                onClick={() => navigate("/transacoes")}
+              >
+                <IconReceipt2 className="size-4" />
+                Ver transacoes
+              </Button>
+            </div>
+          </div>
         ) : (
           <div className="space-y-3">
             <div>
@@ -1113,13 +2234,73 @@ export function PaginaDashboard() {
       </HeroMetricCard>
     ),
     "investimentos-internacionais": (
-      <HeroMetricCard titulo="Investimentos Internacionais">
+      <HeroMetricCard titulo={totalInvestimentosInternacionais > 0 ? "Investimentos Internacionais" : "Proximos Vencimentos"}>
         {totalInvestimentosInternacionais === 0 ? (
-          <EstadoVazioCard
-            titulo="Nenhum investimento"
-            descricao="Conecte suas corretoras internacionais"
-            icon={<IconTrendingUp className="size-6" />}
-          />
+          <div className="space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-2xl font-semibold tracking-tight text-foreground">
+                  {formatarValor(saidaProximos7Dias)}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Sai do caixa nos proximos 7 dias
+                </p>
+              </div>
+              <Badge
+                variant={saldoProjetado7Dias < 0 ? "destructive" : "success"}
+                className="mt-1"
+              >
+                Saldo projetado {formatarValor(saldoProjetado7Dias)}
+              </Badge>
+            </div>
+
+            {proximosCompromissos.length === 0 ? (
+              <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-3 py-4">
+                <p className="text-sm font-semibold text-foreground">
+                  Nada urgente no radar
+                </p>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                  Nenhum vencimento aberto apareceu nos proximos dias. Sua agenda do mes esta leve neste momento.
+                </p>
+              </div>
+            ) : (
+              <div className="max-h-[260px] space-y-2 overflow-y-auto pr-1">
+                {proximosCompromissos.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="flex w-full items-start justify-between gap-3 rounded-md border border-border/50 bg-muted/10 p-3 text-left transition-colors hover:bg-muted/30"
+                    onClick={() => navigate("/agenda-financeira")}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate text-sm font-medium text-foreground">
+                          {item.titulo}
+                        </p>
+                        <Badge variant={obterVariantCompromisso(item)}>
+                          {obterRotuloCompromisso(item)}
+                        </Badge>
+                        {item.origem === "fatura_cartao" ? (
+                          <Badge variant="outline">Fatura</Badge>
+                        ) : null}
+                        {item.recorrente ? (
+                          <Badge variant="secondary">Recorrente</Badge>
+                        ) : null}
+                      </div>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {item.contaNome}
+                        <span className="mx-1.5 opacity-40">•</span>
+                        Vence em {formatarData(item.dataVencimento)}
+                      </p>
+                    </div>
+                    <span className="shrink-0 text-sm font-semibold text-foreground">
+                      {formatarValor(item.valor)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         ) : (
           <div className="space-y-3">
             <p className="text-2xl font-semibold tracking-tight text-foreground">
@@ -1228,9 +2409,20 @@ export function PaginaDashboard() {
             }}
           >
             {secoesHeroVisiveis.map((sectionId) => (
-              <div key={sectionId} className="min-w-0">
+              <DashboardOrdenavelSlot
+                key={sectionId}
+                area="hero"
+                sectionId={sectionId}
+                order={ordemHeroMap.get(sectionId) ?? 0}
+                dragAtivo={dragAtivo}
+                tamanho={tamanhoDashboard[sectionId]}
+                onDragStart={handleDragStart}
+                onDragEnd={handleDragEnd}
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={handleDrop}
+              >
                 {cardsHero[sectionId]}
-              </div>
+              </DashboardOrdenavelSlot>
             ))}
           </div>
         </section>
@@ -1239,165 +2431,214 @@ export function PaginaDashboard() {
       {secoesDetalheVisiveis.length > 0 ? (
         <section className="grid gap-5 xl:grid-cols-3">
           {configuracaoSecoes.comparacao ? (
-            <CardBase
-              titulo={tituloComparacao}
-              action={
-                <div className="inline-flex rounded-md border border-border/60 bg-background/60 p-1">
-                  <button
-                    type="button"
-                    className={cn(
-                      "rounded-md px-3 py-1 text-xs font-medium transition-colors",
-                      modoComparacao === "despesa"
-                        ? "bg-secondary text-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                    onClick={() => setModoComparacao("despesa")}
-                  >
-                    Despesa
-                  </button>
-                  <button
-                    type="button"
-                    className={cn(
-                      "rounded-md px-3 py-1 text-xs font-medium transition-colors",
-                      modoComparacao === "receita"
-                        ? "bg-secondary text-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                    onClick={() => setModoComparacao("receita")}
-                  >
-                    Receita
-                  </button>
-                </div>
-              }
-              className="xl:col-span-2"
+            <DashboardOrdenavelSlot
+              area="detail"
+              sectionId="comparacao"
+              order={ordemDetalheMap.get("comparacao") ?? 0}
+              dragAtivo={dragAtivo}
+              tamanho={tamanhoDashboard.comparacao}
+              onAlternarTamanho={handleAlternarTamanho}
+              onDragStart={handleDragStart}
+              onDragEnd={handleDragEnd}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={handleDrop}
+              className={obterClasseTamanhoCard("detail", tamanhoDashboard.comparacao)}
             >
-              <div className="space-y-5">
-                <div>
-                  <p className="text-4xl font-semibold tracking-tight text-foreground">
-                    {formatarValor(valorAtualComparacao)}
-                  </p>
-                  <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-                    <span
+              <CardBase
+                titulo={tituloComparacao}
+                action={
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Select
+                      value={chaveMesComparacaoEfetiva}
+                      onValueChange={setMesComparacaoSelecionado}
+                    >
+                      <SelectTrigger className="h-9 w-[140px] rounded-md border-border/60 bg-background/60">
+                        <SelectValue placeholder="Selecione o mes" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {mesesDisponiveisComparacao.map((dataMes) => {
+                          const chaveMes = obterChaveMes(dataMes)
+                          return (
+                            <SelectItem key={chaveMes} value={chaveMes}>
+                              {formatarRotuloMes(dataMes)}
+                            </SelectItem>
+                          )
+                        })}
+                      </SelectContent>
+                    </Select>
+                    <div className="inline-flex rounded-md border border-border/60 bg-background/60 p-1">
+                      <button
+                        type="button"
+                        className={cn(
+                          "rounded-md px-3 py-1 text-xs font-medium transition-colors",
+                          modoComparacao === "despesa"
+                            ? "bg-secondary text-foreground"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                        onClick={() => setModoComparacao("despesa")}
+                      >
+                        Despesa
+                      </button>
+                      <button
+                        type="button"
+                        className={cn(
+                          "rounded-md px-3 py-1 text-xs font-medium transition-colors",
+                          modoComparacao === "receita"
+                            ? "bg-secondary text-foreground"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                        onClick={() => setModoComparacao("receita")}
+                      >
+                        Receita
+                      </button>
+                    </div>
+                  </div>
+                }
+              >
+                <div className="space-y-5">
+                  <div>
+                    <p className="text-4xl font-semibold tracking-tight text-foreground">
+                      {formatarValor(valorAtualComparacao)}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {rotuloMesAtualComparacao} vs {rotuloMesAnteriorComparacao}
+                    </p>
+                    <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                      <span
+                        className={cn(
+                          "font-semibold",
+                          comparacaoFavoravel
+                            ? "text-emerald-400"
+                            : "text-destructive"
+                        )}
+                      >
+                        {formatarPercentual(variacaoComparacao ?? 0)}
+                      </span>
+                      <span className="text-muted-foreground">
+                        vs {formatarValor(valorAnteriorComparacao)} em{" "}
+                        {rotuloMesAnteriorComparacao}
+                      </span>
+                    </div>
+                    <p
                       className={cn(
-                        "font-semibold",
+                        "mt-2 text-sm",
                         comparacaoFavoravel
                           ? "text-emerald-400"
                           : "text-destructive"
                       )}
                     >
-                      {formatarPercentual(variacaoComparacao ?? 0)}
-                    </span>
-                    <span className="text-muted-foreground">
-                      vs {formatarValor(valorAnteriorComparacao)} mes anterior
-                    </span>
+                      {modoComparacao === "despesa"
+                        ? comparacaoFavoravel
+                          ? `Economizou ${formatarValor(diferencaComparacao)}`
+                          : `Gastou ${formatarValor(diferencaComparacao)} a mais`
+                        : comparacaoFavoravel
+                          ? `Cresceu ${formatarValor(diferencaComparacao)}`
+                          : `Recebeu ${formatarValor(diferencaComparacao)} a menos`}
+                    </p>
                   </div>
-                  <p
-                    className={cn(
-                      "mt-2 text-sm",
-                      comparacaoFavoravel
-                        ? "text-emerald-400"
-                        : "text-destructive"
-                    )}
-                  >
-                    {modoComparacao === "despesa"
-                      ? comparacaoFavoravel
-                        ? `Economizou ${formatarValor(diferencaComparacao)}`
-                        : `Gastou ${formatarValor(diferencaComparacao)} a mais`
-                      : comparacaoFavoravel
-                        ? `Cresceu ${formatarValor(diferencaComparacao)}`
-                        : `Recebeu ${formatarValor(diferencaComparacao)} a menos`}
-                  </p>
-                </div>
 
-                <div className="h-[340px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={comparacaoAcumulada}>
-                      <CartesianGrid
-                        stroke="rgba(148,163,184,0.08)"
-                        strokeDasharray="3 6"
-                        vertical={false}
-                      />
-                      <XAxis
-                        dataKey="dia"
-                        tickLine={false}
-                        axisLine={false}
-                        tick={{
-                          fill: "var(--color-muted-foreground)",
-                          fontSize: 12,
-                        }}
-                      />
-                      <YAxis
-                        tickLine={false}
-                        axisLine={false}
-                        tick={{
-                          fill: "var(--color-muted-foreground)",
-                          fontSize: 12,
-                        }}
-                        tickFormatter={(valor) => `${simboloMoeda} ${valor}`}
-                      />
-                      <Tooltip
-                        cursor={{
-                          stroke: "rgba(255,255,255,0.5)",
-                          strokeWidth: 1,
-                        }}
-                        content={
-                          <TooltipComparacao formatarValor={formatarValor} />
-                        }
-                      />
-                      <ReferenceLine
-                        x={String(diaAtual)}
-                        stroke="rgba(255,255,255,0.5)"
-                        strokeWidth={1}
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="atual"
-                        stroke="#36E58A"
-                        strokeWidth={3}
-                        dot={false}
-                        connectNulls={false}
-                        activeDot={{
-                          r: 6,
-                          fill: "#36E58A",
-                          stroke: "#ffffff",
-                          strokeWidth: 2,
-                        }}
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="anterior"
-                        stroke="#7E8799"
-                        strokeDasharray="8 6"
-                        strokeWidth={2.4}
-                        dot={false}
-                        activeDot={{
-                          r: 5,
-                          fill: "#7E8799",
-                          stroke: "#ffffff",
-                          strokeWidth: 2,
-                        }}
-                      />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
+                  <div className="h-[340px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={comparacaoAcumulada}>
+                        <CartesianGrid
+                          stroke="rgba(148,163,184,0.08)"
+                          strokeDasharray="3 6"
+                          vertical={false}
+                        />
+                        <XAxis
+                          dataKey="dia"
+                          tickLine={false}
+                          axisLine={false}
+                          tick={{
+                            fill: "var(--color-muted-foreground)",
+                            fontSize: 12,
+                          }}
+                        />
+                        <YAxis
+                          tickLine={false}
+                          axisLine={false}
+                          tick={{
+                            fill: "var(--color-muted-foreground)",
+                            fontSize: 12,
+                          }}
+                          tickFormatter={(valor) => `${simboloMoeda} ${valor}`}
+                        />
+                        <Tooltip
+                          cursor={{
+                            stroke: "rgba(255,255,255,0.5)",
+                            strokeWidth: 1,
+                          }}
+                          content={
+                            <TooltipComparacao formatarValor={formatarValor} />
+                          }
+                        />
+                        <ReferenceLine
+                          x={String(diaAtual)}
+                          stroke="rgba(255,255,255,0.5)"
+                          strokeWidth={1}
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="atual"
+                          stroke="#36E58A"
+                          strokeWidth={3}
+                          dot={false}
+                          connectNulls={false}
+                          activeDot={{
+                            r: 6,
+                            fill: "#36E58A",
+                            stroke: "#ffffff",
+                            strokeWidth: 2,
+                          }}
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="anterior"
+                          stroke="#7E8799"
+                          strokeDasharray="8 6"
+                          strokeWidth={2.4}
+                          dot={false}
+                          activeDot={{
+                            r: 5,
+                            fill: "#7E8799",
+                            stroke: "#ffffff",
+                            strokeWidth: 2,
+                          }}
+                        />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
 
-                <div className="flex items-center justify-center gap-5 text-xs text-muted-foreground">
-                  <div className="flex items-center gap-2">
-                    <span className="size-2 rounded-md bg-emerald-400" />
-                    <span>Mes atual</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="size-2 rounded-md bg-slate-400" />
-                    <span>Mes passado</span>
+                  <div className="flex items-center justify-center gap-5 text-xs text-muted-foreground">
+                    <div className="flex items-center gap-2">
+                      <span className="size-2 rounded-md bg-emerald-400" />
+                      <span>Mes atual</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="size-2 rounded-md bg-slate-400" />
+                      <span>Mes passado</span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            </CardBase>
+              </CardBase>
+            </DashboardOrdenavelSlot>
           ) : null}
 
           {configuracaoSecoes.categorias ? (
-            <CardBase titulo="Gastos por Categoria">
-              <div className="space-y-4">
+            <DashboardOrdenavelSlot
+              area="detail"
+              sectionId="categorias"
+              order={ordemDetalheMap.get("categorias") ?? 0}
+              dragAtivo={dragAtivo}
+              tamanho={tamanhoDashboard.categorias}
+              onAlternarTamanho={handleAlternarTamanho}
+              onDragStart={handleDragStart}
+              onDragEnd={handleDragEnd}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={handleDrop}
+            >
+              <CardBase titulo="Gastos por Categoria">
+                <div className="space-y-4">
                 <div className="relative flex items-center justify-center">
                   <div className="relative h-[220px] w-[220px]">
                     <ResponsiveContainer width="100%" height="100%">
@@ -1469,184 +2710,338 @@ export function PaginaDashboard() {
                     Ver todas as {gastosPorCategoria.length} categorias →
                   </button>
                 </div>
-              </div>
-            </CardBase>
+                </div>
+              </CardBase>
+            </DashboardOrdenavelSlot>
           ) : null}
 
           {configuracaoSecoes.orcamento ? (
-            <CardBase
-              titulo="Gastos Mensal vs Orcamento"
-              action={
-                <button
-                  type="button"
-                  className="text-xs font-medium tracking-wide text-muted-foreground/70 transition-colors hover:text-muted-foreground"
-                >
-                  ORCAMENTO →
-                </button>
-              }
+            <DashboardOrdenavelSlot
+              area="detail"
+              sectionId="orcamento"
+              order={ordemDetalheMap.get("orcamento") ?? 0}
+              dragAtivo={dragAtivo}
+              tamanho={tamanhoDashboard.orcamento}
+              onAlternarTamanho={handleAlternarTamanho}
+              onDragStart={handleDragStart}
+              onDragEnd={handleDragEnd}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={handleDrop}
             >
-              <div className="flex min-h-[320px] flex-col items-center justify-center gap-4 py-6">
-                <IconTarget className="size-16 text-muted-foreground/30" />
-                <div className="space-y-1 text-center">
-                  <p className="text-sm font-semibold text-foreground">
-                    Nenhum orcamento encontrado
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Crie seu primeiro orcamento para{" "}
-                    {formatarRotuloMes(inicioMesAtual)}
-                  </p>
+              <CardBase
+                titulo="Planner do Mes"
+                action={
+                  <button
+                    type="button"
+                    className="text-xs font-medium tracking-wide text-muted-foreground/70 transition-colors hover:text-muted-foreground"
+                    onClick={() => navigate("/agenda-financeira")}
+                  >
+                    ABRIR AGENDA →
+                  </button>
+                }
+              >
+                <div className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-md border border-border/60 bg-muted/10 p-4">
+                    <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                      <IconCalendarMonth className="size-4 text-primary" />
+                      Proximos 7 dias
+                    </div>
+                    <p className="mt-2 text-2xl font-semibold text-foreground">
+                      {formatarValor(saidaProximos7Dias)}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {compromissosDosProximos7Dias.length} compromisso(s) com impacto imediato no caixa.
+                    </p>
+                  </div>
+
+                  <div className="rounded-md border border-border/60 bg-muted/10 p-4">
+                    <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                      <IconRepeat className="size-4 text-primary" />
+                      Fixas e recorrentes
+                    </div>
+                    <p className="mt-2 text-2xl font-semibold text-foreground">
+                      {formatarValor(totalRecorrenciasMes)}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {recorrenciasDoMes.length} item(ns) previsiveis no periodo atual.
+                    </p>
+                  </div>
                 </div>
-                <Button className="bg-orange-500 hover:bg-orange-600">
-                  Criar Orcamento
-                </Button>
-              </div>
-            </CardBase>
+
+                <div className="rounded-md border border-border/60 bg-card/40 p-4">
+                  <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                    <IconTarget className="size-4 text-primary" />
+                    Passos sugeridos
+                  </div>
+                  <div className="mt-3 space-y-2">
+                    <div className="flex items-start gap-3 rounded-md bg-muted/20 px-3 py-2.5">
+                      <span className="mt-0.5">
+                        <IconAlertTriangle className="size-4 text-destructive" />
+                      </span>
+                      <div>
+                        <p className="text-sm font-medium text-foreground">
+                          Resolver atrasos primeiro
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          {compromissosVencidosMes.length} item(ns) vencido(s) somando {formatarValor(totalVencidoMes)}.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-3 rounded-md bg-muted/20 px-3 py-2.5">
+                      <span className="mt-0.5">
+                        <IconClock className="size-4 text-amber-600" />
+                      </span>
+                      <div>
+                        <p className="text-sm font-medium text-foreground">
+                          Confirmar pagamentos pendentes
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          {compromissosPendentesMes.length} item(ns) ainda estao como a pagar e podem ser agendados ou quitados.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-3 rounded-md bg-muted/20 px-3 py-2.5">
+                      <span className="mt-0.5">
+                        <IconCheck className="size-4 text-emerald-600" />
+                      </span>
+                      <div>
+                        <p className="text-sm font-medium text-foreground">
+                          Sustentar o saldo projetado
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          Depois dos proximos vencimentos, seu saldo estimado fica em {formatarValor(saldoProjetado7Dias)}.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  {recorrenciasDoMes.slice(0, 4).map((item) => (
+                    <div
+                      key={`planner-${item.id}`}
+                      className="flex items-center justify-between gap-3 rounded-md border border-border/60 px-3 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className="truncate text-sm font-medium text-foreground">
+                            {item.titulo}
+                          </p>
+                          <Badge variant={obterVariantCompromisso(item)}>
+                            {obterRotuloCompromisso(item)}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {item.contaNome}
+                          <span className="mx-1.5 opacity-40">•</span>
+                          {formatarData(item.dataVencimento)}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-sm font-semibold text-foreground">
+                        {formatarValor(item.valor)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                </div>
+              </CardBase>
+            </DashboardOrdenavelSlot>
           ) : null}
 
           {configuracaoSecoes.revisar ? (
-            <CardBase
-              titulo={
-                <div className="flex items-center gap-2.5">
-                  <span>Para Revisar</span>
-                  <span className="inline-flex min-w-[22px] items-center justify-center rounded-md bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
-                    {transacoesParaRevisarBase.length > 0
-                      ? transacoesParaRevisarBase.length
-                      : transacoesParaRevisar.length}
-                  </span>
-                </div>
-              }
-              action={
-                <button
-                  type="button"
-                  className="flex items-center gap-1 rounded-lg px-2 py-1 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
-                >
-                  <span>Ver todas</span>
-                  <IconChevronRight className="size-4" />
-                </button>
-              }
+            <DashboardOrdenavelSlot
+              area="detail"
+              sectionId="revisar"
+              order={ordemDetalheMap.get("revisar") ?? 0}
+              dragAtivo={dragAtivo}
+              tamanho={tamanhoDashboard.revisar}
+              onAlternarTamanho={handleAlternarTamanho}
+              onDragStart={handleDragStart}
+              onDragEnd={handleDragEnd}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={handleDrop}
             >
-              <p className="mb-3 text-[13px] text-muted-foreground">
-                Categorize ou confirme estes lancamentos
-              </p>
-              <div className="-mx-2 space-y-0.5">
-                {transacoesParaRevisar.map((item) => (
+              <CardBase
+                titulo={
+                  <div className="flex items-center gap-2.5">
+                    <span>Para Revisar</span>
+                    <span className="inline-flex min-w-[22px] items-center justify-center rounded-md bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                      {transacoesParaRevisarBase.length}
+                    </span>
+                  </div>
+                }
+                action={
                   <button
-                    key={`revisar-${item.id}`}
                     type="button"
-                    className="group flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left transition-all hover:bg-amber-50/70 dark:hover:bg-amber-900/15"
+                    className="flex items-center gap-1 rounded-lg px-2 py-1 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
+                    onClick={() => navigate("/transacoes")}
                   >
-                    <div className="relative shrink-0">
-                      <div className="flex size-10 items-center justify-center rounded-md bg-muted/40 ring-1 ring-black/[0.04] dark:ring-white/[0.06]">
+                    <span>Ver todas</span>
+                    <IconChevronRight className="size-4" />
+                  </button>
+                }
+              >
+                <p className="mb-3 text-[13px] text-muted-foreground">
+                  Revise as categorias que a IA deixou pendentes ou muito genericas
+                </p>
+                {transacoesParaRevisar.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-border/70 bg-muted/10 px-4 py-5 text-sm text-muted-foreground">
+                    Nenhuma transacao importada pela IA esta aguardando revisao agora.
+                  </div>
+                ) : (
+                  <div className="-mx-2 space-y-0.5">
+                    {transacoesParaRevisar.map((item) => (
+                      <button
+                        key={`revisar-${item.id}`}
+                        type="button"
+                        className="group flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left transition-all hover:bg-amber-50/70 dark:hover:bg-amber-900/15"
+                        onClick={() => abrirTransacao(item.id)}
+                      >
+                        <div className="relative shrink-0">
+                          <div className="flex size-10 items-center justify-center rounded-md bg-muted/40 ring-1 ring-black/[0.04] dark:ring-white/[0.06]">
+                            <LogoBanco
+                              instituicao={item.contaInstituicao}
+                              tamanho="sm"
+                            />
+                          </div>
+                          <div className="absolute -right-0.5 -bottom-0.5 flex size-4 items-center justify-center rounded-md bg-amber-400 ring-2 ring-background">
+                            <span className="size-1.5 rounded-md bg-white" />
+                          </div>
+                        </div>
+                        <div className="min-w-0 flex-1 py-0.5">
+                          <p className="truncate text-[14px] leading-snug font-medium text-foreground">
+                            {item.descricao}
+                          </p>
+                          <p className="mt-0.5 truncate text-[12px] text-muted-foreground">
+                            {item.conta}
+                            <span className="mx-1.5 opacity-40">·</span>
+                            {formatarData(item.data)}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <div className="text-right">
+                            <p
+                              className={cn(
+                                "text-[14px] font-semibold tracking-tight",
+                                item.tipo === "receita"
+                                  ? "text-emerald-500"
+                                  : "text-foreground"
+                              )}
+                            >
+                              {item.tipo === "receita" ? "+" : "-"}{" "}
+                              {formatarValor(item.valor)}
+                            </p>
+                          </div>
+                          <IconChevronRight className="size-4 text-muted-foreground/50 transition-colors group-hover:text-muted-foreground" />
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </CardBase>
+            </DashboardOrdenavelSlot>
+          ) : null}
+
+          {configuracaoSecoes.transacoes ? (
+            <DashboardOrdenavelSlot
+              area="detail"
+              sectionId="transacoes"
+              order={ordemDetalheMap.get("transacoes") ?? 0}
+              dragAtivo={dragAtivo}
+              tamanho={tamanhoDashboard.transacoes}
+              onAlternarTamanho={handleAlternarTamanho}
+              onDragStart={handleDragStart}
+              onDragEnd={handleDragEnd}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={handleDrop}
+            >
+              <CardBase
+                titulo="Transacoes"
+                action={
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-muted-foreground/70 transition-colors hover:text-muted-foreground"
+                  >
+                    Todas transacoes →
+                  </button>
+                }
+              >
+                <p className="mb-3 text-[13px] text-muted-foreground">
+                  Mais recentes
+                </p>
+                <div className="space-y-2">
+                  {transacoesOrdenadas.slice(0, 5).map((item) => (
+                    <div
+                      key={`transacao-${item.id}`}
+                      className="flex items-center justify-between gap-3 rounded-md py-2"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
                         <LogoBanco
                           instituicao={item.contaInstituicao}
                           tamanho="sm"
                         />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-foreground">
+                            {item.descricao}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {item.categoria}
+                            <span className="mx-1.5 opacity-40">·</span>
+                            {formatarData(item.data)}
+                          </p>
+                        </div>
                       </div>
-                      <div className="absolute -right-0.5 -bottom-0.5 flex size-4 items-center justify-center rounded-md bg-amber-400 ring-2 ring-background">
-                        <span className="size-1.5 rounded-md bg-white" />
-                      </div>
+                      <span
+                        className={cn(
+                          "shrink-0 text-sm font-semibold",
+                          item.tipo === "receita"
+                            ? "text-emerald-500"
+                            : "text-destructive"
+                        )}
+                      >
+                        {item.tipo === "receita" ? "+" : "-"}
+                        {formatarValor(item.valor)}
+                      </span>
                     </div>
-                    <div className="min-w-0 flex-1 py-0.5">
-                      <p className="truncate text-[14px] leading-snug font-medium text-foreground">
-                        {item.descricao}
-                      </p>
-                      <p className="mt-0.5 truncate text-[12px] text-muted-foreground">
-                        {item.conta}
-                        <span className="mx-1.5 opacity-40">·</span>
-                        {formatarData(item.data)}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <div className="text-right">
-                        <p
-                          className={cn(
-                            "text-[14px] font-semibold tracking-tight",
-                            item.tipo === "receita"
-                              ? "text-emerald-500"
-                              : "text-foreground"
-                          )}
-                        >
-                          {item.tipo === "receita" ? "+" : "-"}{" "}
-                          {formatarValor(item.valor)}
-                        </p>
-                      </div>
-                      <IconChevronRight className="size-4 text-muted-foreground/50 transition-colors group-hover:text-muted-foreground" />
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </CardBase>
-          ) : null}
-
-          {configuracaoSecoes.transacoes ? (
-            <CardBase
-              titulo="Transacoes"
-              action={
-                <button
-                  type="button"
-                  className="text-xs font-medium text-muted-foreground/70 transition-colors hover:text-muted-foreground"
-                >
-                  Todas transacoes →
-                </button>
-              }
-            >
-              <p className="mb-3 text-[13px] text-muted-foreground">
-                Mais recentes
-              </p>
-              <div className="space-y-2">
-                {transacoesOrdenadas.slice(0, 5).map((item) => (
-                  <div
-                    key={`transacao-${item.id}`}
-                    className="flex items-center justify-between gap-3 rounded-md py-2"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <LogoBanco
-                        instituicao={item.contaInstituicao}
-                        tamanho="sm"
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-foreground">
-                          {item.descricao}
-                        </p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {item.categoria}
-                          <span className="mx-1.5 opacity-40">·</span>
-                          {formatarData(item.data)}
-                        </p>
-                      </div>
-                    </div>
-                    <span
-                      className={cn(
-                        "shrink-0 text-sm font-semibold",
-                        item.tipo === "receita"
-                          ? "text-emerald-500"
-                          : "text-destructive"
-                      )}
-                    >
-                      {item.tipo === "receita" ? "+" : "-"}
-                      {formatarValor(item.valor)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </CardBase>
+                  ))}
+                </div>
+              </CardBase>
+            </DashboardOrdenavelSlot>
           ) : null}
 
           {configuracaoSecoes["principais-categorias"] ? (
-            <CardBase
-              titulo="PRINCIPAIS CATEGORIAS"
-              action={
-                <button
-                  type="button"
-                  className="flex items-center gap-1 text-xs font-medium text-muted-foreground/70 transition-colors hover:text-muted-foreground"
-                >
-                  Ver mais
-                  <IconChevronRight className="size-3.5" />
-                </button>
-              }
-              className="xl:col-span-2"
+            <DashboardOrdenavelSlot
+              area="detail"
+              sectionId="principais-categorias"
+              order={ordemDetalheMap.get("principais-categorias") ?? 0}
+              dragAtivo={dragAtivo}
+              tamanho={tamanhoDashboard["principais-categorias"]}
+              onAlternarTamanho={handleAlternarTamanho}
+              onDragStart={handleDragStart}
+              onDragEnd={handleDragEnd}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={handleDrop}
+              className={obterClasseTamanhoCard(
+                "detail",
+                tamanhoDashboard["principais-categorias"]
+              )}
             >
-              <div className="space-y-2">
+              <CardBase
+                titulo="PRINCIPAIS CATEGORIAS"
+                action={
+                  <button
+                    type="button"
+                    className="flex items-center gap-1 text-xs font-medium text-muted-foreground/70 transition-colors hover:text-muted-foreground"
+                  >
+                    Ver mais
+                    <IconChevronRight className="size-3.5" />
+                  </button>
+                }
+              >
+                <div className="space-y-2">
                 <div className="grid grid-cols-[minmax(0,1.5fr)_110px_minmax(160px,1fr)_82px_90px] gap-4 px-4 pb-2 text-[11px] text-muted-foreground">
                   <span>Categoria</span>
                   <span className="text-right">Atual</span>
@@ -1700,42 +3095,125 @@ export function PaginaDashboard() {
                     </div>
                   </div>
                 ))}
-              </div>
-            </CardBase>
+                </div>
+              </CardBase>
+            </DashboardOrdenavelSlot>
           ) : null}
 
           {configuracaoSecoes["evolucao-grupo"] ? (
-            <CardBase
-              titulo="Evolucao por Grupo"
-              action={
-                <Select
-                  value={grupoEfetivo || "__vazio__"}
-                  onValueChange={setGrupoSelecionado}
-                >
-                  <SelectTrigger className="h-10 w-[170px] rounded-md border-border/60 bg-background/60">
-                    <SelectValue placeholder="Selecione um grupo" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {gruposDisponiveis.length === 0 ? (
-                      <SelectItem value="__vazio__" disabled>
-                        Nenhum grupo
-                      </SelectItem>
-                    ) : (
-                      gruposDisponiveis.map((grupo) => (
-                        <SelectItem key={grupo} value={grupo}>
-                          {grupo}
-                        </SelectItem>
-                      ))
-                    )}
-                  </SelectContent>
-                </Select>
-              }
+            <DashboardOrdenavelSlot
+              area="detail"
+              sectionId="evolucao-grupo"
+              order={ordemDetalheMap.get("evolucao-grupo") ?? 0}
+              dragAtivo={dragAtivo}
+              tamanho={tamanhoDashboard["evolucao-grupo"]}
+              onAlternarTamanho={handleAlternarTamanho}
+              onDragStart={handleDragStart}
+              onDragEnd={handleDragEnd}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={handleDrop}
             >
-              {grupoEfetivo ? (
+              <CardBase
+                titulo="Evolucao por Grupo"
+                action={
+                  <Select
+                    value={grupoEfetivo || "__vazio__"}
+                    onValueChange={setGrupoSelecionado}
+                  >
+                    <SelectTrigger className="h-10 w-[170px] rounded-md border-border/60 bg-background/60">
+                      <SelectValue placeholder="Selecione um grupo" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {gruposDisponiveis.length === 0 ? (
+                        <SelectItem value="__vazio__" disabled>
+                          Nenhum grupo
+                        </SelectItem>
+                      ) : (
+                        gruposDisponiveis.map((grupo) => (
+                          <SelectItem key={grupo} value={grupo}>
+                            {grupo}
+                          </SelectItem>
+                        ))
+                      )}
+                    </SelectContent>
+                  </Select>
+                }
+              >
+                {grupoEfetivo ? (
+                  <div className="space-y-4">
+                    <div className="h-[260px]">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <AreaChart data={serieGrupoSelecionado}>
+                          <CartesianGrid
+                            stroke="rgba(148,163,184,0.08)"
+                            strokeDasharray="3 6"
+                            vertical={false}
+                          />
+                          <XAxis
+                            dataKey="mes"
+                            tickLine={false}
+                            axisLine={false}
+                            tick={{
+                              fill: "var(--color-muted-foreground)",
+                              fontSize: 12,
+                            }}
+                          />
+                          <YAxis
+                            tickLine={false}
+                            axisLine={false}
+                            tick={{
+                              fill: "var(--color-muted-foreground)",
+                              fontSize: 12,
+                            }}
+                            tickFormatter={(valor) => `${simboloMoeda} ${valor}`}
+                          />
+                          <Tooltip
+                            content={
+                              <TooltipPadrao formatarValor={formatarValor} />
+                            }
+                          />
+                          <Area
+                            type="monotone"
+                            dataKey="valor"
+                            stroke="#36E58A"
+                            fill="rgba(54,229,138,0.18)"
+                            strokeWidth={2.5}
+                          />
+                        </AreaChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex min-h-[300px] items-center justify-center text-center text-muted-foreground">
+                    Selecione um grupo para ver a evolucao
+                  </div>
+                )}
+              </CardBase>
+            </DashboardOrdenavelSlot>
+          ) : null}
+
+          {configuracaoSecoes["despesas-grupo"] ? (
+            <DashboardOrdenavelSlot
+              area="detail"
+              sectionId="despesas-grupo"
+              order={ordemDetalheMap.get("despesas-grupo") ?? 0}
+              dragAtivo={dragAtivo}
+              tamanho={tamanhoDashboard["despesas-grupo"]}
+              onAlternarTamanho={handleAlternarTamanho}
+              onDragStart={handleDragStart}
+              onDragEnd={handleDragEnd}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={handleDrop}
+              className={obterClasseTamanhoCard(
+                "detail",
+                tamanhoDashboard["despesas-grupo"]
+              )}
+            >
+              <CardBase titulo="Despesas por Grupo">
                 <div className="space-y-4">
-                  <div className="h-[260px]">
+                  <div className="h-[340px]">
                     <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={serieGrupoSelecionado}>
+                      <BarChart data={despesasPorGrupoMensal}>
                         <CartesianGrid
                           stroke="rgba(148,163,184,0.08)"
                           strokeDasharray="3 6"
@@ -1757,106 +3235,54 @@ export function PaginaDashboard() {
                             fill: "var(--color-muted-foreground)",
                             fontSize: 12,
                           }}
-                          tickFormatter={(valor) => `${simboloMoeda} ${valor}`}
+                          tickFormatter={(valor) => `${valor / 1000} mil`}
                         />
                         <Tooltip
                           content={
                             <TooltipPadrao formatarValor={formatarValor} />
                           }
                         />
-                        <Area
-                          type="monotone"
-                          dataKey="valor"
-                          stroke="#36E58A"
-                          fill="rgba(54,229,138,0.18)"
-                          strokeWidth={2.5}
-                        />
-                      </AreaChart>
+                        {categoriasStack.map((categoria, indice) => (
+                          <Bar
+                            key={categoria}
+                            dataKey={categoria}
+                            stackId="despesas"
+                            fill={
+                              paletaCategorias[indice % paletaCategorias.length]
+                            }
+                            radius={
+                              indice === categoriasStack.length - 1
+                                ? [4, 4, 0, 0]
+                                : [0, 0, 0, 0]
+                            }
+                          />
+                        ))}
+                      </BarChart>
                     </ResponsiveContainer>
                   </div>
-                </div>
-              ) : (
-                <div className="flex min-h-[300px] items-center justify-center text-center text-muted-foreground">
-                  Selecione um grupo para ver a evolucao
-                </div>
-              )}
-            </CardBase>
-          ) : null}
 
-          {configuracaoSecoes["despesas-grupo"] ? (
-            <CardBase titulo="Despesas por Grupo" className="xl:col-span-2">
-              <div className="space-y-4">
-                <div className="h-[340px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={despesasPorGrupoMensal}>
-                      <CartesianGrid
-                        stroke="rgba(148,163,184,0.08)"
-                        strokeDasharray="3 6"
-                        vertical={false}
-                      />
-                      <XAxis
-                        dataKey="mes"
-                        tickLine={false}
-                        axisLine={false}
-                        tick={{
-                          fill: "var(--color-muted-foreground)",
-                          fontSize: 12,
-                        }}
-                      />
-                      <YAxis
-                        tickLine={false}
-                        axisLine={false}
-                        tick={{
-                          fill: "var(--color-muted-foreground)",
-                          fontSize: 12,
-                        }}
-                        tickFormatter={(valor) => `${valor / 1000} mil`}
-                      />
-                      <Tooltip
-                        content={
-                          <TooltipPadrao formatarValor={formatarValor} />
-                        }
-                      />
-                      {categoriasStack.map((categoria, indice) => (
-                        <Bar
-                          key={categoria}
-                          dataKey={categoria}
-                          stackId="despesas"
-                          fill={
-                            paletaCategorias[indice % paletaCategorias.length]
-                          }
-                          radius={
-                            indice === categoriasStack.length - 1
-                              ? [4, 4, 0, 0]
-                              : [0, 0, 0, 0]
-                          }
+                  <div className="flex flex-wrap justify-center gap-x-3 gap-y-1">
+                    {categoriasStack.map((categoria, indice) => (
+                      <button
+                        key={categoria}
+                        type="button"
+                        className="flex items-center gap-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+                      >
+                        <span
+                          className="inline-block size-2.5 rounded-md"
+                          style={{
+                            backgroundColor:
+                              paletaCategorias[indice % paletaCategorias.length],
+                          }}
                         />
-                      ))}
-                    </BarChart>
-                  </ResponsiveContainer>
+                        <span>{obterEmojiCategoria(categoria)}</span>
+                        <span>{categoria}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-
-                <div className="flex flex-wrap justify-center gap-x-3 gap-y-1">
-                  {categoriasStack.map((categoria, indice) => (
-                    <button
-                      key={categoria}
-                      type="button"
-                      className="flex items-center gap-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
-                    >
-                      <span
-                        className="inline-block size-2.5 rounded-md"
-                        style={{
-                          backgroundColor:
-                            paletaCategorias[indice % paletaCategorias.length],
-                        }}
-                      />
-                      <span>{obterEmojiCategoria(categoria)}</span>
-                      <span>{categoria}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </CardBase>
+              </CardBase>
+            </DashboardOrdenavelSlot>
           ) : null}
         </section>
       ) : null}

@@ -12,12 +12,14 @@ import {
   IconRobot,
   IconSparkles,
   IconTool,
+  IconTrash,
 } from "@tabler/icons-react"
 
 import { useAuth } from "@/app/auth"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { CurrencyInput } from "@/components/ui/currency-input"
 import {
   Dialog,
   DialogContent,
@@ -34,6 +36,7 @@ import { listarContasApi } from "@/features/contas/api/contas-api"
 import {
   type AnaliseFaturaApi,
   analisarFaturaCartaoApi,
+  excluirImportacaoFaturaApi,
   listarHistoricoImportacaoFaturaApi,
   processarFaturaCartaoApi,
 } from "@/features/ia/api/importacao-fatura-api"
@@ -41,7 +44,161 @@ import { listarCategoriasApi, type CategoriaApi } from "@/features/transacoes/ap
 import { CabecalhoPagina } from "@/shared/components/cabecalho-pagina"
 import { LogoBanco } from "@/shared/components/logo-banco"
 import { extrairMensagemErroApi } from "@/shared/lib/api-error"
-import { formatarData, formatarMoeda, obterSimboloMoeda } from "@/shared/lib/formatadores"
+import {
+  formatarData,
+  formatarMoeda,
+  obterSimboloMoeda,
+  parseValorDigitado,
+} from "@/shared/lib/formatadores"
+
+function normalizarDescricaoImportacao(descricao: string) {
+  return descricao
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase()
+    .trim()
+}
+
+const CATEGORIA_REVISAO_IA = "Para revisar IA"
+const GRUPO_REVISAO_IA = "Revisao IA"
+const CATEGORIAS_GENERICAS_IA = new Set([
+  "",
+  "compras diversas",
+  "outras despesas",
+  "despesas diversas",
+  "nao identificada",
+])
+
+function itemExigeRevisaoCategoria(item: AnaliseFaturaApi["itens"][number]) {
+  if (item.categoriaId) {
+    return false
+  }
+
+  const categoriaNormalizada = normalizarDescricaoImportacao(item.categoriaNome)
+
+  if (categoriaNormalizada === normalizarDescricaoImportacao(CATEGORIA_REVISAO_IA)) {
+    return true
+  }
+
+  if (!item.categoriaNova) {
+    return false
+  }
+
+  return CATEGORIAS_GENERICAS_IA.has(categoriaNormalizada)
+}
+
+function prepararItensParaRevisaoCategoria(analise: AnaliseFaturaApi): AnaliseFaturaApi {
+  return {
+    ...analise,
+    itens: analise.itens.map((item) => {
+      if (!itemExigeRevisaoCategoria(item)) {
+        return item
+      }
+
+      return {
+        ...item,
+        categoriaNome: CATEGORIA_REVISAO_IA,
+        grupoCategoria: GRUPO_REVISAO_IA,
+        tipoDespesaCategoria: "VARIAVEL" as const,
+      }
+    }),
+  }
+}
+
+function deduplicarParcelasProjetadasNaAnalise(
+  analise: AnaliseFaturaApi
+): AnaliseFaturaApi {
+  const grupos = new Map<string, AnaliseFaturaApi["itens"]>()
+
+  analise.itens.forEach((item) => {
+    const dataReferencia = item.dataCompraOriginal ?? item.dataLancamento
+    const totalParcelas = item.totalParcelas ?? 0
+    const chave = [
+      normalizarDescricaoImportacao(item.descricao),
+      item.valor.toFixed(2),
+      dataReferencia,
+      String(totalParcelas),
+    ].join("|")
+
+    grupos.set(chave, [...(grupos.get(chave) ?? []), item])
+  })
+
+  const itensFiltrados: AnaliseFaturaApi["itens"] = []
+  const itensIgnorados = [...(analise.itensIgnorados || [])]
+
+  grupos.forEach((grupo) => {
+    const ordenados = [...grupo].sort((a, b) => {
+      const parcelaA = a.parcelaAtual ?? 0
+      const parcelaB = b.parcelaAtual ?? 0
+
+      if (parcelaA !== parcelaB) {
+        return parcelaA - parcelaB
+      }
+
+      return a.descricao.localeCompare(b.descricao)
+    })
+
+    let ultimoMantido: AnaliseFaturaApi["itens"][number] | null = null
+
+    ordenados.forEach((item) => {
+      const ehParcelaProjetadaDuplicada =
+        ultimoMantido &&
+        ultimoMantido.parcelaAtual !== null &&
+        item.parcelaAtual !== null &&
+        ultimoMantido.totalParcelas !== null &&
+        item.totalParcelas !== null &&
+        ultimoMantido.totalParcelas === item.totalParcelas &&
+        (ultimoMantido.dataCompraOriginal ?? ultimoMantido.dataLancamento) ===
+          (item.dataCompraOriginal ?? item.dataLancamento) &&
+        item.parcelaAtual === ultimoMantido.parcelaAtual + 1
+
+      if (ehParcelaProjetadaDuplicada) {
+        itensIgnorados.push({
+          descricao: item.descricao,
+          valor: item.valor,
+          secaoOrigem: item.secaoOrigem,
+          motivo:
+            "Parcela projetada para próxima fatura foi ocultada no rascunho para evitar duplicidade.",
+        })
+        return
+      }
+
+      itensFiltrados.push(item)
+      ultimoMantido = item
+    })
+  })
+
+  const resumo = {
+    totalItens: itensFiltrados.length,
+    totalSelecionados: itensFiltrados.filter((item) => item.selecionado).length,
+    totalCategoriasNovas: itensFiltrados.filter(
+      (item) =>
+        item.selecionado &&
+        !item.categoriaId &&
+        item.categoriaNome.trim().length > 0 &&
+        !itemExigeRevisaoCategoria(item)
+    ).length,
+    totalParceladasBanco: itensFiltrados.filter(
+      (item) => item.tipoParcelamento === "PARCELADA_BANCO"
+    ).length,
+    totalParceladasExternas: itensFiltrados.filter(
+      (item) => item.tipoParcelamento === "PARCELADA_EXTERNA"
+    ).length,
+    totalAvista: itensFiltrados.filter((item) => item.tipoParcelamento === "AVISTA").length,
+    valorSelecionado: itensFiltrados
+      .filter((item) => item.selecionado)
+      .reduce((total, item) => total + item.valor, 0),
+    valorIgnorado: itensIgnorados.reduce((total, item) => total + item.valor, 0),
+  }
+
+  return {
+    ...analise,
+    totalComprasIdentificadas: resumo.valorSelecionado,
+    resumo,
+    itens: itensFiltrados,
+    itensIgnorados,
+  }
+}
 
 export function PaginaIa() {
   const { moeda } = useAuth()
@@ -98,7 +255,7 @@ export function PaginaIa() {
     onSuccess: (data) => {
       setMensagemErro("")
       setMensagemSucesso("")
-      setAnalise(data)
+      setAnalise(prepararItensParaRevisaoCategoria(deduplicarParcelasProjetadasNaAnalise(data)))
       setModalImportacaoAberto(false)
       setModalRascunhoAberto(true)
     },
@@ -108,6 +265,22 @@ export function PaginaIa() {
         erro instanceof Error
           ? erro.message
           : extrairMensagemErroApi(erro, "Nao foi possivel analisar a fatura.")
+      )
+    },
+  })
+
+  const excluirMutation = useMutation({
+    mutationFn: excluirImportacaoFaturaApi,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["historico-faturas"] })
+      await queryClient.invalidateQueries({ queryKey: ["transacoes"] })
+      await queryClient.invalidateQueries({ queryKey: ["contas"] })
+    },
+    onError: (erro) => {
+      console.error(
+        erro instanceof Error
+          ? erro.message
+          : extrairMensagemErroApi(erro, "Não foi possível excluir a importação.")
       )
     },
   })
@@ -158,11 +331,14 @@ export function PaginaIa() {
     })
   }
 
-  const categoriasExistentes = categoriasQuery.data ?? []
+  const categoriasExistentes = React.useMemo(
+    () => (categoriasQuery.data ?? []).filter((categoria) => categoria.tipo === "DESPESA"),
+    [categoriasQuery.data]
+  )
   const itensSelecionados = analise?.itens.filter((item) => item.selecionado) ?? []
   const totalSelecionado = itensSelecionados.reduce((acc, item) => acc + item.valor, 0)
   const totalCategoriasNovas = itensSelecionados.filter(
-    (item) => !item.categoriaId && item.categoriaNome.trim().length > 0
+    (item) => !item.categoriaId && item.categoriaNome.trim().length > 0 && !itemExigeRevisaoCategoria(item)
   ).length
   const contaDestinoAnalise = analise
     ? contas.find((conta) => conta.id === analise.contaId)
@@ -171,14 +347,17 @@ export function PaginaIa() {
   const haDivergenciaComFatura = diferencaParaFatura >= 0.01
   const historicoImportacoes = historicoImportacoesQuery.data ?? []
 
-  const formatarDataHoraCurta = (valor: string) =>
-    new Intl.DateTimeFormat("pt-BR", {
+  const formatarDataHoraCurta = (valor?: string | null) => {
+    if (!valor) return ""
+    const date = new Date(valor)
+    if (isNaN(date.getTime())) return ""
+    return new Intl.DateTimeFormat("pt-BR", {
       day: "2-digit",
       month: "short",
-      year: "numeric",
       hour: "2-digit",
       minute: "2-digit",
-    }).format(new Date(valor))
+    }).format(date)
+  }
 
   const processarAnalise = async () => {
     if (!analise) {
@@ -214,7 +393,25 @@ export function PaginaIa() {
       return
     }
 
-    await processarMutation.mutateAsync(analise)
+    const analiseAProcessar = {
+      ...analise,
+      itens: analise.itens.map((item) => {
+        const categoriaValida =
+          item.categoriaId && categoriasExistentes.some((c) => c.id === item.categoriaId)
+        
+        if (!categoriaValida) {
+          return {
+            ...item,
+            categoriaId: null,
+            categoriaNova: true,
+            categoriaNome: item.categoriaNome || "Outros",
+          }
+        }
+        return item
+      }),
+    }
+
+    await processarMutation.mutateAsync(analiseAProcessar)
   }
 
   const selecionarCategoria = (
@@ -472,6 +669,9 @@ export function PaginaIa() {
                             <div className="rounded-md border border-border/70 p-4">
                               <p className="text-xs text-muted-foreground">Categorias novas</p>
                               <p className="mt-2 text-lg font-semibold">{totalCategoriasNovas}</p>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                Itens em revisao ficam separados para voce validar depois.
+                              </p>
                             </div>
                           </div>
 
@@ -485,7 +685,8 @@ export function PaginaIa() {
 
                           <div className="space-y-3">
                             {analise.itens.map((item) => {
-                              const valorCategoria = item.categoriaId ?? "__nova__"
+                              const categoriaValida = item.categoriaId && categoriasExistentes.some(c => c.id === item.categoriaId);
+                              const valorCategoria = categoriaValida ? (item.categoriaId as string) : "__nova__"
 
                               return (
                                 <div key={item.id} className="rounded-md border border-border/70 p-4">
@@ -507,7 +708,9 @@ export function PaginaIa() {
                                     <div className="flex flex-wrap items-center gap-2">
                                       <Badge variant="secondary">{item.tipoParcelamento}</Badge>
                                       <Badge variant="outline">{item.secaoOrigem}</Badge>
-                                      {item.categoriaNova ? (
+                                      {itemExigeRevisaoCategoria(item) ? (
+                                        <Badge variant="outline">Revisao IA</Badge>
+                                      ) : item.categoriaNova || !categoriaValida ? (
                                         <Badge variant="outline">Nova categoria</Badge>
                                       ) : (
                                         <Badge variant="outline">Categoria existente</Badge>
@@ -531,15 +734,15 @@ export function PaginaIa() {
 
                                     <div className="space-y-1.5">
                                       <Label className="text-xs font-medium">Valor em {moeda}</Label>
-                                      <Input
-                                        step="0.01"
-                                        type="number"
+                                      <CurrencyInput
                                         placeholder={`${obterSimboloMoeda(moeda)} 0,00`}
                                         value={item.valor}
-                                        onChange={(event) => {
+                                        onValueChange={(valorFormatado) => {
                                           atualizarItem(item.id, (atual) => ({
                                             ...atual,
-                                            valor: Number(event.target.value || 0),
+                                            valor: Number.isFinite(parseValorDigitado(valorFormatado))
+                                              ? parseValorDigitado(valorFormatado)
+                                              : 0,
                                           }))
                                         }}
                                       />
@@ -617,10 +820,14 @@ export function PaginaIa() {
                                     lancamento sera tratado como compra a vista.
                                   </p>
 
-                                  {!item.categoriaId ? (
+                                  {valorCategoria === "__nova__" ? (
                                     <div className="mt-4 grid gap-4 md:grid-cols-[1fr_0.6fr]">
                                       <div className="space-y-1.5">
-                                        <Label className="text-xs font-medium">Nome da nova categoria</Label>
+                                        <Label className="text-xs font-medium">
+                                          {itemExigeRevisaoCategoria(item)
+                                            ? "Categoria para revisao"
+                                            : "Nome da nova categoria"}
+                                        </Label>
                                         <Input
                                           value={item.categoriaNome}
                                           onChange={(event) => {
@@ -783,7 +990,7 @@ export function PaginaIa() {
                       {analise.contaNome}
                       {analise.cartaoFinal ? ` • final ${analise.cartaoFinal}` : ""}
                     </p>
-                    <p className="mt-1 text-xs text-muted-foreground">{analise.nomeArquivo}</p>
+                    <p className="mt-1 text-xs text-muted-foreground truncate">{analise.nomeArquivo}</p>
                   </div>
                 </div>
 
@@ -908,7 +1115,16 @@ export function PaginaIa() {
                         >
                           {historicoExpandidoId === importacao.id
                             ? "Ocultar transacoes"
-                            : `Ver transacoes (${importacao.transacoes.length})`}
+                            : `Ver transacoes (${(importacao.transacoes || []).length})`}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+                          disabled={excluirMutation.isPending}
+                          onClick={() => void excluirMutation.mutateAsync(importacao.id)}
+                        >
+                          <IconTrash className="h-4 w-4" />
                         </Button>
                       </div>
                     </div>
@@ -937,15 +1153,14 @@ export function PaginaIa() {
                       <p className="mt-1">Processada em {formatarDataHoraCurta(importacao.importadoEm)}</p>
                     </div>
                     {historicoExpandidoId === importacao.id ? (
-                      <div className="mt-4 border-t border-border/70 pt-4">
-                        <div className="mb-3 flex items-center justify-between gap-3">
-                          <p className="text-sm font-medium">Transacoes desta importacao</p>
-                          <p className="text-xs text-muted-foreground">
-                            {importacao.transacoes.length} registro(s) vinculados
+                      <div className="mt-4 border-t pt-4">
+                        <div className="mb-3 flex items-center justify-between">
+                          <p className="text-sm font-medium">
+                            {(importacao.transacoes || []).length} registro(s) vinculados
                           </p>
                         </div>
                         <div className="space-y-2">
-                          {importacao.transacoes.map((transacao) => (
+                          {(importacao.transacoes || []).map((transacao) => (
                             <div
                               key={transacao.id}
                               className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2"

@@ -36,6 +36,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
+import { CurrencyInput } from "@/components/ui/currency-input"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -67,8 +68,17 @@ import { Separator } from "@/components/ui/separator"
 import { Textarea } from "@/components/ui/textarea"
 import { CabecalhoPagina } from "@/shared/components/cabecalho-pagina"
 import { LogoBanco } from "@/shared/components/logo-banco"
-import { formatarData, formatarMoeda, obterSimboloMoeda } from "@/shared/lib/formatadores"
-import type { TipoConta, Transacao } from "@/shared/types/financeiro"
+import {
+  formatarData,
+  formatarMoeda,
+  formatarNumeroDecimalFormulario,
+  obterSimboloMoeda,
+  parseValorDigitado,
+} from "@/shared/lib/formatadores"
+import type {
+  TipoConta,
+  Transacao,
+} from "@/shared/types/financeiro"
 import { cn } from "@/lib/utils"
 
 const schema = z.object({
@@ -77,11 +87,21 @@ const schema = z.object({
   valor: z
     .string()
     .min(1, "Informe um valor")
-    .refine((valor) => Number(valor) > 0, "Informe um valor maior que zero"),
+    .refine(
+      (valor) => parseValorDigitado(valor) > 0,
+      "Informe um valor maior que zero"
+    ),
   contaId: z.string().min(1, "Selecione uma conta"),
   tipo: z.enum(["RECEITA", "DESPESA", "TRANSFERENCIA"]),
   meioPagamento: z.string().optional(),
+  recorrente: z.boolean(),
+  statusPagamento: z.enum(["PENDENTE", "AGENDADO", "PAGO"]),
   dataLancamento: z.string().min(1, "Informe a data do lancamento"),
+  dataVencimento: z.string().optional(),
+  diaRecorrenciaMensal: z.string().optional(),
+  dataAgendamentoPagamento: z.string().optional(),
+  dataPagamento: z.string().optional(),
+  contaPagamentoId: z.string().optional(),
   observacao: z.string().max(240, "Use no maximo 240 caracteres").optional(),
   parcelada: z.boolean(),
   quantidadeParcelas: z.string(),
@@ -91,6 +111,7 @@ const schema = z.object({
       modo: z.enum(["perfil", "externo"]),
       perfilId: z.string().optional(),
       nome: z.string().optional(),
+      percentual: z.string().optional(),
       valor: z.string().optional(),
     })
   ),
@@ -101,6 +122,8 @@ type DivisaoFormulario = FormularioTransacao["divisoes"][number]
 type SecaoTransacoes = "movimentacoes" | "investimentos" | "transferencias"
 type FiltroTipo = "TODOS" | "RECEITA" | "DESPESA" | "TRANSFERENCIA"
 type FiltroRecorrencia = "TODOS" | "RECORRENTES" | "UNICA"
+type FiltroStatusPagamento = "TODOS" | "PENDENTE" | "AGENDADO" | "PAGO" | "VENCIDOS"
+type ModoDataTransacao = "LANCAMENTO" | "VENCIMENTO" | "PAGAMENTO"
 
 const categoriasPadrao = [
   { nome: "Alimentacao", cor: "#14b8a6", icone: "shopping-cart" },
@@ -118,6 +141,13 @@ const valoresIniciaisFormulario: FormularioTransacao = {
   contaId: "",
   valor: "",
   meioPagamento: "",
+  recorrente: false,
+  statusPagamento: "PENDENTE",
+  dataVencimento: "",
+  diaRecorrenciaMensal: "",
+  dataAgendamentoPagamento: "",
+  dataPagamento: "",
+  contaPagamentoId: "",
   parcelada: false,
   quantidadeParcelas: "1",
   dividirTransacao: false,
@@ -144,6 +174,21 @@ function obterHojeIsoLocal() {
 function obterDataLocal(dataIso: string) {
   const [ano, mes, dia] = dataIso.split("-").map(Number)
   return new Date(ano ?? 0, (mes ?? 1) - 1, dia ?? 1)
+}
+
+function ajustarDataParaDiaDoMes(dataIso: string, diaMes: string) {
+  const dia = Number(diaMes)
+  if (!dataIso || !Number.isInteger(dia) || dia < 1 || dia > 31) {
+    return dataIso
+  }
+
+  const dataBase = obterDataLocal(dataIso)
+  const ultimoDia = new Date(dataBase.getFullYear(), dataBase.getMonth() + 1, 0).getDate()
+  dataBase.setDate(Math.min(dia, ultimoDia))
+  const ano = dataBase.getFullYear()
+  const mes = String(dataBase.getMonth() + 1).padStart(2, "0")
+  const diaNormalizado = String(dataBase.getDate()).padStart(2, "0")
+  return `${ano}-${mes}-${diaNormalizado}`
 }
 
 function formatarMesAno(data: Date) {
@@ -204,6 +249,10 @@ function obterTipoInicialPorSecao(secaoAtiva: SecaoTransacoes) {
 }
 
 function parseNumeroMoeda(valor: string) {
+  return parseValorDigitado(valor)
+}
+
+function parseNumeroPercentual(valor: string) {
   return Number(valor.replace(",", "."))
 }
 
@@ -211,11 +260,80 @@ function arredondarMoeda(valor: number) {
   return Math.round(valor * 100) / 100
 }
 
+function distribuirValoresPorPercentual(valorTotal: number, percentuais: number[]) {
+  const totalCentavos = Math.round(valorTotal * 100)
+  const candidatos = percentuais.map((percentual, indice) => {
+    const valorBrutoCentavos = (totalCentavos * percentual) / 100
+    const valorBase = Math.floor(valorBrutoCentavos)
+    return {
+      indice,
+      valorBase,
+      fracao: valorBrutoCentavos - valorBase,
+    }
+  })
+
+  const totalBase = candidatos.reduce((total, candidato) => total + candidato.valorBase, 0)
+  const centavosRestantes = totalCentavos - totalBase
+  const ordenados = [...candidatos].sort((a, b) => {
+    if (b.fracao !== a.fracao) {
+      return b.fracao - a.fracao
+    }
+    return a.indice - b.indice
+  })
+
+  const centavosFinais = candidatos.map((candidato) => candidato.valorBase)
+  for (let indice = 0; indice < centavosRestantes; indice += 1) {
+    const candidato = ordenados[indice]
+    if (!candidato) {
+      break
+    }
+    centavosFinais[candidato.indice] += 1
+  }
+
+  return centavosFinais.map((centavos) => centavos / 100)
+}
+
+function calcularValorPorPercentual(valorTotal: number, percentualTexto?: string) {
+  const percentual = parseNumeroPercentual(percentualTexto ?? "")
+  if (!Number.isFinite(percentual) || percentual <= 0 || valorTotal <= 0) {
+    return ""
+  }
+
+  return new Intl.NumberFormat("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(arredondarMoeda((valorTotal * percentual) / 100))
+}
+
+function calcularPercentualPorValor(valorTotal: number, valorTexto?: string) {
+  const valor = parseNumeroMoeda(valorTexto ?? "")
+  if (!Number.isFinite(valor) || valor <= 0 || valorTotal <= 0) {
+    return ""
+  }
+
+  return formatarNumeroDecimalFormulario(
+    arredondarMoeda((valor / valorTotal) * 100)
+  )
+}
+
+function obterValorIntegralLancamento(item: Transacao) {
+  if (item.compartilhada && item.divisoes?.length) {
+    return arredondarMoeda(item.divisoes.reduce((total, divisao) => total + divisao.valor, 0))
+  }
+
+  return item.valor
+}
+
+function obterParticipantesTransacao(item: Transacao) {
+  return item.divisoes?.map((divisao) => divisao.perfilNome ?? divisao.nome).filter(Boolean) ?? []
+}
+
 function criarDivisaoPerfilAtual(perfilId: string, nome: string): DivisaoFormulario {
   return {
     modo: "perfil",
     perfilId,
     nome,
+    percentual: "",
     valor: "",
   }
 }
@@ -225,6 +343,7 @@ function criarDivisaoExterna(): DivisaoFormulario {
     modo: "externo",
     perfilId: "",
     nome: "",
+    percentual: "",
     valor: "",
   }
 }
@@ -281,6 +400,54 @@ function calcularFaturaCartao(
   return { mes: `${String(mesFatura).padStart(2, "0")}/${anoFatura}`, descricao }
 }
 
+function obterDataReferenciaTransacao(item: Transacao, modoData: ModoDataTransacao) {
+  if (modoData === "VENCIMENTO") {
+    return item.dataVencimento ?? item.data
+  }
+  if (modoData === "PAGAMENTO") {
+    return item.dataPagamento ?? item.dataAgendamentoPagamento ?? item.data
+  }
+  return item.data
+}
+
+function statusEstaVencido(item: Transacao) {
+  if (item.statusPagamento === "PAGO" || !item.dataVencimento) {
+    return false
+  }
+  return obterDataLocal(item.dataVencimento).getTime() < obterDataLocal(obterHojeIsoLocal()).getTime()
+}
+
+function obterRotuloStatusPagamento(item: Transacao) {
+  if (statusEstaVencido(item)) {
+    return item.tipo === "receita" ? "A receber vencida" : "Vencida"
+  }
+  switch (item.statusPagamento) {
+    case "AGENDADO":
+      return item.tipo === "receita" ? "Recebimento agendado" : "Agendado"
+    case "PENDENTE":
+      return item.tipo === "receita" ? "A receber" : "A pagar"
+    case "PAGO":
+      return item.tipo === "receita" ? "Recebido" : "Pago"
+    default:
+      return "Pago"
+  }
+}
+
+function obterVariantStatusPagamento(item: Transacao): React.ComponentProps<typeof Badge>["variant"] {
+  if (statusEstaVencido(item)) {
+    return "destructive"
+  }
+  switch (item.statusPagamento) {
+    case "AGENDADO":
+      return "warning"
+    case "PENDENTE":
+      return "outline"
+    case "PAGO":
+    default:
+      return "success"
+  }
+}
+
 export function PaginaTransacoes() {
   const { moeda } = useAuth()
   const { perfilAtivo, perfis } = usePerfilFinanceiro()
@@ -302,6 +469,10 @@ export function PaginaTransacoes() {
   const [filtroCategoriaId, setFiltroCategoriaId] = React.useState("TODAS")
   const [filtroRecorrencia, setFiltroRecorrencia] =
     React.useState<FiltroRecorrencia>("TODOS")
+  const [filtroStatusPagamento, setFiltroStatusPagamento] =
+    React.useState<FiltroStatusPagamento>("TODOS")
+  const [modoData, setModoData] = React.useState<ModoDataTransacao>("LANCAMENTO")
+  const [filtroParticipante, setFiltroParticipante] = React.useState("")
   const [selecionadas, setSelecionadas] = React.useState<string[]>([])
   const [paginaAtual, setPaginaAtual] = React.useState(1)
   const [confirmacaoExclusaoEmLoteAberta, setConfirmacaoExclusaoEmLoteAberta] = React.useState(false)
@@ -344,6 +515,7 @@ export function PaginaTransacoes() {
     resolver: zodResolver(schema),
     defaultValues: valoresIniciaisFormulario,
   })
+  const origemUltimaEdicaoDivisao = React.useRef<Record<number, "percentual" | "valor">>({})
 
   const { fields: divisaoFields, append, remove, replace } = useFieldArray({
     control,
@@ -410,17 +582,36 @@ export function PaginaTransacoes() {
   const dividirTransacao = watch("dividirTransacao")
   const valorFormulario = watch("valor")
   const divisoesFormulario = watch("divisoes")
+  const statusPagamentoFormulario = watch("statusPagamento")
   const contaIdFormulario = watch("contaId")
   const dataLancamentoFormulario = watch("dataLancamento")
+  const recorrenteFormulario = watch("recorrente")
+  const diaRecorrenciaMensalFormulario = watch("diaRecorrenciaMensal")
+  const ehDespesa = tipoFormulario === "DESPESA"
+  const ehReceita = tipoFormulario === "RECEITA"
+  const contaPagamentoIdFormulario = watch("contaPagamentoId")
 
   const contaSelecionadaFormulario = React.useMemo(
     () => contas.find((c) => c.id === contaIdFormulario),
     [contas, contaIdFormulario]
   )
 
+  const contasDisponiveisFormulario = React.useMemo(() => {
+    if (ehDespesa) {
+      return contas
+    }
+
+    return contas.filter((conta) => conta.tipo !== "cartao_credito")
+  }, [contas, ehDespesa])
+
   const meiosPagamentoDisponiveis = React.useMemo(
-    () => obterMeiosPagamentoPorConta(contaSelecionadaFormulario?.tipo),
-    [contaSelecionadaFormulario]
+    () => (ehDespesa ? obterMeiosPagamentoPorConta(contaSelecionadaFormulario?.tipo) : []),
+    [contaSelecionadaFormulario, ehDespesa]
+  )
+
+  const contasPagamentoDisponiveis = React.useMemo(
+    () => contas.filter((conta) => conta.tipo !== "cartao_credito"),
+    [contas]
   )
 
   const faturaCalculada = React.useMemo(() => {
@@ -437,15 +628,71 @@ export function PaginaTransacoes() {
   React.useEffect(() => {
     if (secaoAtiva === "transferencias") {
       setValue("tipo", "TRANSFERENCIA")
+      setValue("statusPagamento", "PAGO")
     }
   }, [secaoAtiva, setValue])
 
   // Auto-seleciona meio de pagamento quando a conta muda
   React.useEffect(() => {
+    if (!ehDespesa) {
+      setValue("meioPagamento", "")
+      return
+    }
+
     const meios = obterMeiosPagamentoPorConta(contaSelecionadaFormulario?.tipo)
     const primeirMeio = meios[0]?.valor ?? ""
     setValue("meioPagamento", primeirMeio)
-  }, [contaSelecionadaFormulario, setValue])
+  }, [contaSelecionadaFormulario, ehDespesa, setValue])
+
+  React.useEffect(() => {
+    if (tipoFormulario === "TRANSFERENCIA") {
+      setValue("statusPagamento", "PAGO")
+      setValue("dataVencimento", "")
+      setValue("dataAgendamentoPagamento", "")
+      setValue("dataPagamento", dataLancamentoFormulario || obterHojeIsoLocal())
+      setValue("contaPagamentoId", "")
+      return
+    }
+
+    if (statusPagamentoFormulario === "PAGO" && !getValues("dataPagamento")) {
+      setValue("dataPagamento", dataLancamentoFormulario || obterHojeIsoLocal())
+    }
+
+    if (statusPagamentoFormulario === "AGENDADO" && !getValues("dataAgendamentoPagamento")) {
+      setValue(
+        "dataAgendamentoPagamento",
+        getValues("dataVencimento") || dataLancamentoFormulario || obterHojeIsoLocal()
+      )
+    }
+
+    if (statusPagamentoFormulario !== "PAGO") {
+      setValue("dataPagamento", "")
+    }
+
+    if (statusPagamentoFormulario !== "AGENDADO") {
+      setValue("dataAgendamentoPagamento", "")
+    }
+
+    if (
+      contaSelecionadaFormulario?.tipo === "cartao_credito" &&
+      statusPagamentoFormulario === "PAGO" &&
+      !contaPagamentoIdFormulario
+    ) {
+      const contaSugestao = contasPagamentoDisponiveis[0]
+      if (contaSugestao) {
+        setValue("contaPagamentoId", contaSugestao.id)
+      }
+    }
+  }, [
+    contaPagamentoIdFormulario,
+    contaSelecionadaFormulario?.tipo,
+    contasPagamentoDisponiveis,
+    dataLancamentoFormulario,
+    getValues,
+    setValue,
+    statusPagamentoFormulario,
+    tipoFormulario,
+  ])
 
   React.useEffect(() => {
     if (!dividirTransacao || !perfilAtivo) {
@@ -496,10 +743,37 @@ export function PaginaTransacoes() {
       setValue("quantidadeParcelas", "1")
     }
 
-    if (tipoFormulario === "TRANSFERENCIA" && dividirTransacao) {
+    if (tipoFormulario !== "DESPESA" && dividirTransacao) {
       setValue("dividirTransacao", false)
     }
-  }, [dividirTransacao, parcelada, setValue, tipoFormulario])
+
+    if (tipoFormulario !== "DESPESA" && contaSelecionadaFormulario?.tipo === "cartao_credito") {
+      setValue("contaId", "")
+    }
+  }, [contaSelecionadaFormulario?.tipo, dividirTransacao, parcelada, setValue, tipoFormulario])
+
+  React.useEffect(() => {
+    if (!ehDespesa || !recorrenteFormulario) {
+      if (diaRecorrenciaMensalFormulario) {
+        setValue("diaRecorrenciaMensal", "")
+      }
+      return
+    }
+
+    if (diaRecorrenciaMensalFormulario && dataLancamentoFormulario && !getValues("dataVencimento")) {
+      setValue(
+        "dataVencimento",
+        ajustarDataParaDiaDoMes(dataLancamentoFormulario, diaRecorrenciaMensalFormulario)
+      )
+    }
+  }, [
+    dataLancamentoFormulario,
+    diaRecorrenciaMensalFormulario,
+    ehDespesa,
+    getValues,
+    recorrenteFormulario,
+    setValue,
+  ])
 
   const categoriasDisponiveis = React.useMemo(() => {
     return categorias.filter((categoria) => {
@@ -539,10 +813,33 @@ export function PaginaTransacoes() {
     return Number.isFinite(valor) ? valor : 0
   }, [valorFormulario])
 
+  React.useEffect(() => {
+    if (!dividirTransacao || totalFormulario <= 0) {
+      return
+    }
+
+    divisoesFormulario.forEach((divisao, indice) => {
+      const origem = origemUltimaEdicaoDivisao.current[indice]
+      if (origem === "percentual") {
+        const valorCalculado = calcularValorPorPercentual(totalFormulario, divisao.percentual)
+        if ((divisao.valor ?? "") !== valorCalculado) {
+          setValue(`divisoes.${indice}.valor`, valorCalculado, { shouldDirty: true })
+        }
+      }
+
+      if (origem === "valor") {
+        const percentualCalculado = calcularPercentualPorValor(totalFormulario, divisao.valor)
+        if ((divisao.percentual ?? "") !== percentualCalculado) {
+          setValue(`divisoes.${indice}.percentual`, percentualCalculado, { shouldDirty: true })
+        }
+      }
+    })
+  }, [dividirTransacao, divisoesFormulario, setValue, totalFormulario])
+
   const transacoesFiltradas = React.useMemo(() => {
     return transacoes
       .filter((item) => {
-        const data = obterDataLocal(item.data)
+        const data = obterDataLocal(obterDataReferenciaTransacao(item, modoData))
         return (
           data.getMonth() === mesReferencia.getMonth() &&
           data.getFullYear() === mesReferencia.getFullYear()
@@ -582,19 +879,45 @@ export function PaginaTransacoes() {
         return filtroRecorrencia === "RECORRENTES" ? item.recorrente : !item.recorrente
       })
       .filter((item) => {
+        if (filtroStatusPagamento === "TODOS") {
+          return true
+        }
+
+        if (filtroStatusPagamento === "VENCIDOS") {
+          return statusEstaVencido(item)
+        }
+
+        return item.statusPagamento === filtroStatusPagamento
+      })
+      .filter((item) => {
+        if (!filtroParticipante.trim()) {
+          return true
+        }
+
+        const termo = filtroParticipante.trim().toLowerCase()
+        return obterParticipantesTransacao(item).some((participante) =>
+          participante.toLowerCase().includes(termo)
+        )
+      })
+      .filter((item) => {
         const alvo = [
           item.descricao,
           item.categoria,
           item.subcategoria,
           item.conta,
           item.tag,
+          ...obterParticipantesTransacao(item),
         ]
           .join(" ")
           .toLowerCase()
 
         return alvo.includes(busca.toLowerCase())
       })
-      .sort((a, b) => obterDataLocal(b.data).getTime() - obterDataLocal(a.data).getTime())
+      .sort(
+        (a, b) =>
+          obterDataLocal(obterDataReferenciaTransacao(b, modoData)).getTime() -
+          obterDataLocal(obterDataReferenciaTransacao(a, modoData)).getTime()
+      )
   }, [
     transacoes,
     mesReferencia,
@@ -603,7 +926,10 @@ export function PaginaTransacoes() {
     filtroContaId,
     filtroCategoriaId,
     filtroRecorrencia,
+    filtroStatusPagamento,
     busca,
+    filtroParticipante,
+    modoData,
   ])
 
   const ITENS_POR_PAGINA = 20
@@ -612,7 +938,17 @@ export function PaginaTransacoes() {
 
   React.useEffect(() => {
     setPaginaAtual(1)
-  }, [mesReferencia, secaoAtiva, filtroTipo, filtroContaId, filtroCategoriaId, filtroRecorrencia, busca])
+  }, [
+    busca,
+    filtroCategoriaId,
+    filtroContaId,
+    filtroRecorrencia,
+    filtroStatusPagamento,
+    filtroTipo,
+    mesReferencia,
+    modoData,
+    secaoAtiva,
+  ])
 
   const transacoesPaginadas = React.useMemo(() => {
     const inicio = (paginaAtual - 1) * ITENS_POR_PAGINA
@@ -647,15 +983,16 @@ export function PaginaTransacoes() {
     >()
 
     transacoesPaginadas.forEach((item) => {
-      const grupo = grupos.get(item.data)
+      const dataReferencia = obterDataReferenciaTransacao(item, modoData)
+      const grupo = grupos.get(dataReferencia)
       if (grupo) {
         grupo.itens.push(item)
         grupo.total += item.tipo === "receita" ? item.valor : -item.valor
         return
       }
 
-      grupos.set(item.data, {
-        data: item.data,
+      grupos.set(dataReferencia, {
+        data: dataReferencia,
         itens: [item],
         total: item.tipo === "receita" ? item.valor : -item.valor,
       })
@@ -664,20 +1001,24 @@ export function PaginaTransacoes() {
     return Array.from(grupos.values()).sort(
       (a, b) => obterDataLocal(b.data).getTime() - obterDataLocal(a.data).getTime()
     )
-  }, [transacoesPaginadas])
+  }, [modoData, transacoesPaginadas])
 
   const totais = React.useMemo(() => {
     const receitas = transacoesFiltradas
       .filter((item) => item.tipo === "receita")
       .reduce((total, item) => total + item.valor, 0)
-    const despesas = transacoesFiltradas
+    const despesasMinhaParte = transacoesFiltradas
       .filter((item) => item.tipo === "despesa")
       .reduce((total, item) => total + item.valor, 0)
-    const saldo = receitas - despesas
+    const despesasTotais = transacoesFiltradas
+      .filter((item) => item.tipo === "despesa")
+      .reduce((total, item) => total + obterValorIntegralLancamento(item), 0)
+    const saldo = receitas - despesasMinhaParte
 
     return {
       receitas,
-      despesas,
+      despesasMinhaParte,
+      despesasTotais,
       saldo,
       quantidade: transacoesFiltradas.length,
     }
@@ -688,6 +1029,8 @@ export function PaginaTransacoes() {
     filtroContaId !== "TODAS",
     filtroCategoriaId !== "TODAS",
     filtroRecorrencia !== "TODOS",
+    filtroStatusPagamento !== "TODOS",
+    filtroParticipante.trim().length > 0,
   ].filter(Boolean).length
 
   const todasPaginadasSelecionadas =
@@ -716,6 +1059,10 @@ export function PaginaTransacoes() {
         "categoria",
         "conta",
         "data",
+        "status_pagamento",
+        "data_vencimento",
+        "data_agendamento_pagamento",
+        "data_pagamento",
         "valor",
         "recorrente",
       ].join(","),
@@ -726,6 +1073,10 @@ export function PaginaTransacoes() {
           escapeCsv(item.categoria),
           escapeCsv(item.conta),
           escapeCsv(item.data),
+          escapeCsv(item.statusPagamento ?? "PAGO"),
+          escapeCsv(item.dataVencimento ?? ""),
+          escapeCsv(item.dataAgendamentoPagamento ?? ""),
+          escapeCsv(item.dataPagamento ?? ""),
           escapeCsv(item.valor.toFixed(2)),
           escapeCsv(item.recorrente ? "sim" : "nao"),
         ].join(",")
@@ -789,6 +1140,8 @@ export function PaginaTransacoes() {
     setFiltroContaId("TODAS")
     setFiltroCategoriaId("TODAS")
     setFiltroRecorrencia("TODOS")
+    setFiltroStatusPagamento("TODOS")
+    setFiltroParticipante("")
   }
 
   const onSubmit = async (valores: FormularioTransacao) => {
@@ -804,10 +1157,21 @@ export function PaginaTransacoes() {
       return
     }
 
+    if (
+      valores.tipo === "DESPESA" &&
+      contaSelecionadaFormulario?.tipo === "cartao_credito" &&
+      valores.statusPagamento === "PAGO" &&
+      !valores.contaPagamentoId
+    ) {
+      setErroFormularioAvancado("Selecione a conta que quitou a fatura para marcar a despesa como paga.")
+      return
+    }
+
     let divisoesPayload:
       | Array<{
         nome?: string
         valor: number
+        percentual?: number
         perfilId?: string
       }>
       | null = null
@@ -818,9 +1182,40 @@ export function PaginaTransacoes() {
         return
       }
 
+      const usaPercentual = valores.divisoes.some((divisao) => {
+        const percentual = parseNumeroPercentual(divisao.percentual ?? "")
+        return Number.isFinite(percentual) && percentual > 0
+      })
+
+      const percentuaisNormalizados = valores.divisoes.map((divisao) => {
+        const percentual = parseNumeroPercentual(divisao.percentual ?? "")
+        return Number.isFinite(percentual) ? percentual : 0
+      })
+
+      if (usaPercentual) {
+        const possuiPercentualInvalido = percentuaisNormalizados.some((percentual) => percentual <= 0)
+        if (possuiPercentualInvalido) {
+          setErroFormularioAvancado("Quando usar percentual, informe um percentual maior que zero para todos os participantes.")
+          return
+        }
+
+        const somaPercentuais = percentuaisNormalizados.reduce((total, percentual) => total + percentual, 0)
+        if (Math.abs(somaPercentuais - 100) > 0.01) {
+          setErroFormularioAvancado("A soma dos percentuais precisa ser igual a 100%.")
+          return
+        }
+      }
+
+      const valoresPorPercentual = usaPercentual
+        ? distribuirValoresPorPercentual(valorTotal, percentuaisNormalizados)
+        : []
+
       const divisoesNormalizadas = valores.divisoes
         .map((divisao, indice) => {
-          const valor = arredondarMoeda(parseNumeroMoeda(divisao.valor ?? ""))
+          const valor = usaPercentual
+            ? arredondarMoeda(valoresPorPercentual[indice] ?? 0)
+            : arredondarMoeda(parseNumeroMoeda(divisao.valor ?? ""))
+          const percentual = usaPercentual ? Number(percentuaisNormalizados[indice]?.toFixed(2)) : undefined
           const perfilId =
             indice === 0 ? perfilAtivo.id : divisao.modo === "perfil" ? divisao.perfilId : undefined
           const nome =
@@ -834,10 +1229,11 @@ export function PaginaTransacoes() {
             perfilId,
             nome,
             valor,
+            percentual,
             modo: indice === 0 ? "perfil" : divisao.modo,
           }
         })
-        .filter((divisao) => divisao.valor > 0 || divisao.perfilId || divisao.nome)
+        .filter((divisao) => divisao.valor > 0 || divisao.perfilId || divisao.nome || divisao.percentual)
 
       if (divisoesNormalizadas.length < 2) {
         setErroFormularioAvancado("Adicione ao menos a sua parte e mais um participante para dividir a transacao.")
@@ -890,7 +1286,21 @@ export function PaginaTransacoes() {
         perfilId: divisao.perfilId,
         nome: divisao.nome,
         valor: divisao.valor,
+        percentual: divisao.percentual,
       }))
+    }
+
+    const diaRecorrenciaMensal =
+      valores.recorrente && valores.tipo === "DESPESA" && valores.diaRecorrenciaMensal
+        ? Number(valores.diaRecorrenciaMensal)
+        : null
+
+    if (
+      diaRecorrenciaMensal !== null &&
+      (!Number.isInteger(diaRecorrenciaMensal) || diaRecorrenciaMensal < 1 || diaRecorrenciaMensal > 31)
+    ) {
+      setErroFormularioAvancado("Informe um dia fixo da cobranca entre 1 e 31.")
+      return
     }
 
     await criarTransacaoMutation.mutateAsync({
@@ -899,9 +1309,23 @@ export function PaginaTransacoes() {
       valor: valorTotal,
       dataLancamento: valores.dataLancamento,
       observacao: valores.observacao,
+      recorrente: valores.recorrente,
       meioPagamento: valores.meioPagamento ?? null,
       contaId: valores.contaId,
       categoriaId: valores.categoriaId,
+      statusPagamento: valores.tipo === "TRANSFERENCIA" ? "PAGO" : valores.statusPagamento,
+      dataVencimento: valores.dataVencimento || null,
+      diaRecorrenciaMensal,
+      dataAgendamentoPagamento:
+        valores.statusPagamento === "AGENDADO"
+          ? valores.dataAgendamentoPagamento || null
+          : null,
+      dataPagamento:
+        valores.tipo === "TRANSFERENCIA" || valores.statusPagamento === "PAGO"
+          ? valores.dataPagamento || valores.dataLancamento
+          : null,
+      contaPagamentoId:
+        valores.tipo === "TRANSFERENCIA" ? null : valores.contaPagamentoId || null,
       quantidadeParcelas:
         valores.parcelada && quantidadeParcelas > 1 ? quantidadeParcelas : null,
       divisoes: divisoesPayload,
@@ -935,7 +1359,7 @@ export function PaginaTransacoes() {
             <IconSearch className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               className="h-10 pl-9"
-              placeholder="Buscar transacoes por descricao, conta, categoria ou tag"
+              placeholder="Buscar transacoes por descricao, conta, categoria, tag ou participante"
               value={busca}
               onChange={(event) => setBusca(event.target.value)}
             />
@@ -951,7 +1375,12 @@ export function PaginaTransacoes() {
                   {formatarMesAno(mesReferencia)}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {transacoesFiltradas.length} lancamentos encontrados
+                  {transacoesFiltradas.length} itens em{" "}
+                  {modoData === "LANCAMENTO"
+                    ? "lancamento"
+                    : modoData === "VENCIMENTO"
+                      ? "vencimento"
+                      : "pagamento"}
                 </p>
               </div>
               <Button size="icon-sm" variant="ghost" onClick={() => avancarMes(1)}>
@@ -960,6 +1389,17 @@ export function PaginaTransacoes() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <Select value={modoData} onValueChange={(valor) => setModoData(valor as ModoDataTransacao)}>
+                <SelectTrigger className="w-[190px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="LANCAMENTO">Calendario de lancamento</SelectItem>
+                  <SelectItem value="VENCIMENTO">Calendario de vencimento</SelectItem>
+                  <SelectItem value="PAGAMENTO">Calendario de pagamento</SelectItem>
+                </SelectContent>
+              </Select>
+
               <Button
                 size="sm"
                 variant={filtrosAbertos ? "secondary" : "outline"}
@@ -1149,16 +1589,17 @@ export function PaginaTransacoes() {
                     {/* ── Conta / Cartão ─────────────────────────────── */}
                     <div className="space-y-1.5">
                       <Label className="text-xs font-medium">
-                        Conta ou cartão <span className="text-destructive">*</span>
+                        {ehReceita ? "Conta de entrada" : "Conta ou cartão"}{" "}
+                        <span className="text-destructive">*</span>
                       </Label>
                       <Controller
                         control={control}
                         name="contaId"
                         render={({ field }) => {
-                          const contasNormais = contas.filter(
+                          const contasNormais = contasDisponiveisFormulario.filter(
                             (c) => c.tipo !== "cartao_credito"
                           )
-                          const cartoes = contas.filter(
+                          const cartoes = contasDisponiveisFormulario.filter(
                             (c) => c.tipo === "cartao_credito"
                           )
 
@@ -1187,7 +1628,7 @@ export function PaginaTransacoes() {
                                       </p>
                                       <p className="mt-0.5 text-xs text-muted-foreground">
                                         {contaSel.tipo === "cartao_credito"
-                                          ? `Limite ${formatarMoeda(contaSel.saldoAtual)}`
+                                          ? `Limite ${formatarMoeda(contaSel.limiteCredito ?? contaSel.saldoAtual)}`
                                           : `Saldo ${formatarMoeda(contaSel.saldoAtual)}`}
                                         {contaSel.diaFechamento
                                           ? ` · Fecha dia ${contaSel.diaFechamento}`
@@ -1196,7 +1637,13 @@ export function PaginaTransacoes() {
                                     </div>
                                   </div>
                                 ) : (
-                                  <SelectValue placeholder="Selecione uma conta ou cartão" />
+                                  <SelectValue
+                                    placeholder={
+                                      ehReceita
+                                        ? "Selecione a conta que vai receber o valor"
+                                        : "Selecione uma conta ou cartão"
+                                    }
+                                  />
                                 )}
                               </SelectTrigger>
                               <SelectContent>
@@ -1231,7 +1678,7 @@ export function PaginaTransacoes() {
                                   </SelectGroup>
                                 )}
 
-                                {cartoes.length > 0 && (
+                                {ehDespesa && cartoes.length > 0 && (
                                   <SelectGroup>
                                     <SelectLabel className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">
                                       Cartões de crédito
@@ -1252,7 +1699,7 @@ export function PaginaTransacoes() {
                                               {conta.nome}
                                             </p>
                                             <p className="mt-0.5 text-xs text-muted-foreground">
-                                              Limite {formatarMoeda(conta.saldoAtual)}
+                                              Limite {formatarMoeda(conta.limiteCredito ?? conta.saldoAtual)}
                                               {conta.diaFechamento
                                                 ? ` · Fecha dia ${conta.diaFechamento}`
                                                 : ""}
@@ -1282,11 +1729,16 @@ export function PaginaTransacoes() {
                     {/* ── Valor ──────────────────────────────────────── */}
                     <div className="space-y-1.5">
                       <Label className="text-xs font-medium">Valor em {moeda}</Label>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        placeholder={`${obterSimboloMoeda(moeda)} 0,00`}
-                        {...register("valor")}
+                      <Controller
+                        control={control}
+                        name="valor"
+                        render={({ field }) => (
+                          <CurrencyInput
+                            placeholder={`${obterSimboloMoeda(moeda)} 0,00`}
+                            value={field.value}
+                            onValueChange={field.onChange}
+                          />
+                        )}
                       />
                       {errors.valor ? (
                         <p className="text-xs text-destructive">{errors.valor.message}</p>
@@ -1294,7 +1746,7 @@ export function PaginaTransacoes() {
                     </div>
 
                     {/* ── Meio de pagamento ──────────────────────────── */}
-                    {contaIdFormulario ? (
+                    {ehDespesa && contaIdFormulario ? (
                       <div className="space-y-1.5">
                         <Label className="text-xs font-medium">Meio de pagamento</Label>
                         <Controller
@@ -1323,6 +1775,105 @@ export function PaginaTransacoes() {
                       </div>
                     ) : null}
 
+                    {tipoFormulario !== "TRANSFERENCIA" ? (
+                      <div className="space-y-4 rounded-md border border-border/70 bg-muted/10 p-4">
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <div className="space-y-1.5">
+                            <Label className="text-xs font-medium">Status financeiro</Label>
+                            <Controller
+                              control={control}
+                              name="statusPagamento"
+                              render={({ field }) => (
+                                <Select value={field.value} onValueChange={field.onChange}>
+                                  <SelectTrigger>
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="PENDENTE">
+                                      {ehReceita ? "A receber" : "A pagar"}
+                                    </SelectItem>
+                                    <SelectItem value="AGENDADO">
+                                      {ehReceita ? "Recebimento agendado" : "Pagamento agendado"}
+                                    </SelectItem>
+                                    <SelectItem value="PAGO">
+                                      {ehReceita ? "Recebido" : "Pago"}
+                                    </SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              )}
+                            />
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <Label className="text-xs font-medium">
+                              {ehReceita ? "Data prevista" : "Data de vencimento"}
+                            </Label>
+                            <Input type="date" {...register("dataVencimento")} />
+                          </div>
+                        </div>
+
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <div className="space-y-1.5">
+                            <Label className="text-xs font-medium">
+                              {statusPagamentoFormulario === "PAGO"
+                                ? ehReceita
+                                  ? "Conta que recebeu"
+                                  : "Conta que pagou"
+                                : "Conta prevista para a baixa"}
+                            </Label>
+                            <Controller
+                              control={control}
+                              name="contaPagamentoId"
+                              render={({ field }) => (
+                                <Select
+                                  value={field.value || "SEM_CONTA"}
+                                  onValueChange={(valor) =>
+                                    field.onChange(valor === "SEM_CONTA" ? "" : valor)
+                                  }
+                                >
+                                  <SelectTrigger>
+                                    <SelectValue placeholder="Selecionar depois" />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="SEM_CONTA">Selecionar depois</SelectItem>
+                                    {contasPagamentoDisponiveis.map((conta) => (
+                                      <SelectItem key={conta.id} value={conta.id}>
+                                        {conta.nome}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              )}
+                            />
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <Label className="text-xs font-medium">
+                              {statusPagamentoFormulario === "PAGO"
+                                ? ehReceita
+                                  ? "Data do recebimento"
+                                  : "Data do pagamento"
+                                : "Data do agendamento"}
+                            </Label>
+                            <Input
+                              type="date"
+                              disabled={statusPagamentoFormulario === "PENDENTE"}
+                              {...register(
+                                statusPagamentoFormulario === "PAGO"
+                                  ? "dataPagamento"
+                                  : "dataAgendamentoPagamento"
+                              )}
+                            />
+                          </div>
+                        </div>
+
+                        <p className="text-xs text-muted-foreground">
+                          O saldo so muda quando o status estiver como pago/recebido. Em cartao de
+                          credito, a despesa fica em aberto ate a quitacao da fatura.
+                        </p>
+                      </div>
+                    ) : null}
+
                     {/* Banner de fatura para cartão de crédito */}
                     {faturaCalculada ? (
                       <div className="flex items-start gap-3 rounded-md border border-blue-500/30 bg-blue-500/5 p-3">
@@ -1340,10 +1891,52 @@ export function PaginaTransacoes() {
                     ) : null}
 
                     <div className="space-y-4">
-                      <div className="min-w-0 space-y-3 border border-border/70 bg-muted/10 p-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <Label className="text-xs font-medium">Parcelar transacao</Label>
+                      <div className="flex items-start justify-between gap-3 border border-border/70 bg-muted/10 p-4">
+                        <div>
+                          <Label className="text-xs font-medium">
+                            {ehReceita ? "Receita recorrente" : "Gasto recorrente"}
+                          </Label>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {ehReceita
+                              ? "Use para salário, aluguel recebido e outras entradas recorrentes nos filtros e relatórios."
+                              : "Marque para identificar despesas fixas ou receitas recorrentes nos filtros e relatórios."}
+                          </p>
+                        </div>
+                        <Controller
+                          control={control}
+                          name="recorrente"
+                          render={({ field }) => (
+                            <Checkbox
+                              checked={field.value}
+                              onCheckedChange={(checked) => field.onChange(Boolean(checked))}
+                            />
+                          )}
+                        />
+                      </div>
+
+                      {ehDespesa && recorrenteFormulario ? (
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <div className="space-y-1.5">
+                            <Label className="text-xs font-medium">Dia fixo da cobranca</Label>
+                            <Input
+                              type="number"
+                              min="1"
+                              max="31"
+                              placeholder="Ex: 8"
+                              {...register("diaRecorrenciaMensal")}
+                            />
+                            <p className="text-xs text-muted-foreground">
+                              Use o dia do mes em que essa despesa costuma vencer ou ser cobrada.
+                            </p>
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {ehDespesa ? (
+                        <div className="min-w-0 space-y-3 border border-border/70 bg-muted/10 p-4">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <Label className="text-xs font-medium">Parcelar transacao</Label>
                             <p className="mt-1 text-xs text-muted-foreground">
                               Cria automaticamente as parcelas futuras para dar previsibilidade.
                             </p>
@@ -1377,12 +1970,14 @@ export function PaginaTransacoes() {
                             </p>
                           </div>
                         ) : null}
-                      </div>
+                        </div>
+                      ) : null}
 
-                      <div className="min-w-0 space-y-3 border border-border/70 bg-muted/10 p-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <Label className="text-xs font-medium">Dividir com alguem</Label>
+                      {ehDespesa ? (
+                        <div className="min-w-0 space-y-3 border border-border/70 bg-muted/10 p-4">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <Label className="text-xs font-medium">Dividir com alguem</Label>
                             <p className="mt-1 text-xs text-muted-foreground">
                               Rateie por perfis do Kofre ou participantes externos.
                             </p>
@@ -1393,7 +1988,6 @@ export function PaginaTransacoes() {
                             render={({ field }) => (
                               <Checkbox
                                 checked={field.value}
-                                disabled={tipoFormulario === "TRANSFERENCIA"}
                                 onCheckedChange={(checked) => field.onChange(Boolean(checked))}
                               />
                             )}
@@ -1475,7 +2069,7 @@ export function PaginaTransacoes() {
                                       />
                                     ) : null}
 
-                                    <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_132px]">
+                                    <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_96px_132px]">
                                       {ehPerfilAtual || modoAtual === "perfil" ? (
                                         <Controller
                                           control={control}
@@ -1520,8 +2114,46 @@ export function PaginaTransacoes() {
                                         className="min-w-0"
                                         type="number"
                                         step="0.01"
-                                        placeholder={`${obterSimboloMoeda(moeda)} 0,00`}
-                                        {...register(`divisoes.${indice}.valor`)}
+                                        placeholder="%"
+                                        {...register(`divisoes.${indice}.percentual`, {
+                                          onChange: (event) => {
+                                            origemUltimaEdicaoDivisao.current[indice] = "percentual"
+                                            const proximoValor = calcularValorPorPercentual(
+                                              totalFormulario,
+                                              event.target.value
+                                            )
+                                            setValue(`divisoes.${indice}.valor`, proximoValor, {
+                                              shouldDirty: true,
+                                            })
+                                          },
+                                        })}
+                                      />
+
+                                      <Controller
+                                        control={control}
+                                        name={`divisoes.${indice}.valor`}
+                                        render={({ field: valorField }) => (
+                                          <CurrencyInput
+                                            className="min-w-0"
+                                            placeholder={`${obterSimboloMoeda(moeda)} 0,00`}
+                                            value={valorField.value}
+                                            onValueChange={(valorFormatado) => {
+                                              origemUltimaEdicaoDivisao.current[indice] = "valor"
+                                              valorField.onChange(valorFormatado)
+                                              const proximoPercentual = calcularPercentualPorValor(
+                                                totalFormulario,
+                                                valorFormatado
+                                              )
+                                              setValue(
+                                                `divisoes.${indice}.percentual`,
+                                                proximoPercentual,
+                                                {
+                                                  shouldDirty: true,
+                                                }
+                                              )
+                                            }}
+                                          />
+                                        )}
                                       />
                                     </div>
                                   </div>
@@ -1561,7 +2193,8 @@ export function PaginaTransacoes() {
                             </div>
                           </div>
                         ) : null}
-                      </div>
+                        </div>
+                      ) : null}
                     </div>
 
                     <div className="space-y-1.5">
@@ -1671,6 +2304,34 @@ export function PaginaTransacoes() {
                 </Select>
               </div>
 
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">Pagamento</Label>
+                <Select
+                  value={filtroStatusPagamento}
+                  onValueChange={(valor) => setFiltroStatusPagamento(valor as FiltroStatusPagamento)}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="TODOS">Todos</SelectItem>
+                    <SelectItem value="PENDENTE">A pagar / receber</SelectItem>
+                    <SelectItem value="AGENDADO">Agendados</SelectItem>
+                    <SelectItem value="PAGO">Pagos / recebidos</SelectItem>
+                    <SelectItem value="VENCIDOS">Vencidos</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">Participante</Label>
+                <Input
+                  placeholder="Ex: Felipe"
+                  value={filtroParticipante}
+                  onChange={(event) => setFiltroParticipante(event.target.value)}
+                />
+              </div>
+
               <div className="flex items-end">
                 <Button className="w-full" variant="outline" onClick={limparFiltros}>
                   Limpar filtros
@@ -1679,7 +2340,7 @@ export function PaginaTransacoes() {
             </div>
           ) : null}
 
-          <div className="grid gap-4 border-y border-border/70 py-4 md:grid-cols-4">
+          <div className="grid gap-4 border-y border-border/70 py-4 md:grid-cols-5">
             <div>
               <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
                 Transacoes
@@ -1696,10 +2357,18 @@ export function PaginaTransacoes() {
             </div>
             <div>
               <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                Despesas
+                Minha Parte
               </p>
               <p className="mt-2 text-3xl font-semibold text-rose-600 dark:text-rose-400">
-                {formatarMoeda(totais.despesas)}
+                {formatarMoeda(totais.despesasMinhaParte)}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                Total Gasto
+              </p>
+              <p className="mt-2 text-3xl font-semibold text-amber-600 dark:text-amber-400">
+                {formatarMoeda(totais.despesasTotais)}
               </p>
             </div>
             <div>
@@ -1824,13 +2493,16 @@ export function PaginaTransacoes() {
                               <IconCalendarMonth className="size-4" />
                             </div>
                             <div className="min-w-0">
-                              <p className="truncate text-sm font-medium">
+                            <p className="truncate text-sm font-medium">
                                 {item.descricao}
                               </p>
                               <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                                 {item.recorrente ? (
                                   <Badge variant="secondary">Recorrente</Badge>
                                 ) : null}
+                                <Badge variant={obterVariantStatusPagamento(item)}>
+                                  {obterRotuloStatusPagamento(item)}
+                                </Badge>
                                 {item.parcelada && item.parcelaNumero && item.parcelaTotal ? (
                                   <Badge variant="outline">
                                     {item.parcelaNumero}/{item.parcelaTotal}
@@ -1838,6 +2510,22 @@ export function PaginaTransacoes() {
                                 ) : null}
                                 {item.compartilhada ? (
                                   <Badge variant="outline">Dividida</Badge>
+                                ) : null}
+                                {item.dataVencimento ? (
+                                  <span>
+                                    Vence em {formatarData(item.dataVencimento)}
+                                  </span>
+                                ) : null}
+                                {item.statusPagamento === "PAGO" && item.dataPagamento ? (
+                                  <span>
+                                    Pago em {formatarData(item.dataPagamento)}
+                                  </span>
+                                ) : null}
+                                {item.compartilhada ? (
+                                  <span>
+                                    Minha parte {formatarMoeda(item.valor)} de{" "}
+                                    {formatarMoeda(obterValorIntegralLancamento(item))}
+                                  </span>
                                 ) : null}
                                 <span>{item.tag}</span>
                               </div>

@@ -1,9 +1,9 @@
-import { garantirCsrfCookie, http } from "@/shared/lib/http"
-
-interface LoginRequest {
-  email: string
-  senha: string
-}
+import { http } from "@/shared/lib/http"
+import {
+  signInWithEmailAndPassword,
+  signOut
+} from "firebase/auth"
+import { auth } from "@/shared/lib/firebase"
 
 interface CadastroRequest {
   nome: string
@@ -11,12 +11,7 @@ interface CadastroRequest {
   senha: string
 }
 
-interface LoginResponse {
-  tipo: string
-  expiresIn: number
-}
-
-interface CadastroResponse {
+interface UsuarioResponse {
   id: string
   nome: string
   email: string
@@ -29,38 +24,44 @@ interface PreferenciasRequest {
   fusoHorario: string
 }
 
+/** Cria a conta no Firebase Auth + perfil no Firestore via backend */
 export async function cadastroApi(payload: CadastroRequest) {
-  await garantirCsrfCookie()
-  const { data } = await http.post<CadastroResponse>(
+  const { data } = await http.post<UsuarioResponse>(
     "/autenticacao/cadastro",
     payload
   )
   return data
 }
 
-export async function loginApi(payload: LoginRequest) {
-  await garantirCsrfCookie()
-  const { data } = await http.post<LoginResponse>("/autenticacao/login", payload)
-  return data
+/** Faz login via Firebase Auth — retorna o usuário Firebase */
+export async function loginApi(payload: { email: string; senha: string }) {
+  const credencial = await signInWithEmailAndPassword(
+    auth,
+    payload.email,
+    payload.senha
+  )
+  return credencial.user
 }
 
+/** Faz logout via Firebase Auth */
 export async function logoutApi() {
-  await garantirCsrfCookie()
-  await http.post("/autenticacao/logout")
+  await signOut(auth)
 }
 
-export async function refreshApi() {
-  await garantirCsrfCookie()
-  const { data } = await http.post<LoginResponse>("/autenticacao/refresh")
+/** Busca o perfil do usuário autenticado no backend */
+export async function meApi(): Promise<UsuarioResponse> {
+  const { data } = await http.get<UsuarioResponse>("/autenticacao/me")
   return data
 }
 
-export async function sessaoApi() {
-  const { data } = await http.get<CadastroResponse>("/autenticacao/sessao")
-  return data
-}
-
+/** Atualiza preferências do usuário (moeda, fuso horário) */
 export async function atualizarPreferenciasApi(payload: PreferenciasRequest) {
-  const { data } = await http.put<CadastroResponse>("/autenticacao/preferencias", payload)
+  const { data } = await http.put<UsuarioResponse>(
+    "/autenticacao/preferencias",
+    payload
+  )
   return data
 }
+
+// Alias para compatibilidade com código existente
+export const sessaoApi = meApi

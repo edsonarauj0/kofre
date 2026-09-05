@@ -1,0 +1,2 @@
+id,nome,tipo,saldo_atual,limite_credito,dia_fechamento,dia_vencimento,excluido,criado_em,atualizado_em
+"635b17f8-0dff-47cc-ac25-1d3e007762cc","Santander","CARTAO_CREDITO","-12102.38","5779.33","3","9","false","2026-06-29 23:41:07.0","2026-07-03 23:53:25.0"

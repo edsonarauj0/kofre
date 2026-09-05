@@ -15,6 +15,7 @@ export function AppShell() {
   const titulosPorRota = new Map<string, string>([
     ["/", "Dashboard"],
     ["/transacoes", "Transações"],
+    ["/agenda-financeira", "Agenda financeira"],
     ["/contas", "Contas e cartoes"],
     ["/orcamentos", "Orcamentos"],
     ["/metas", "Metas"],

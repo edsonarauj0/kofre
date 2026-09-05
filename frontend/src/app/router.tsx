@@ -3,6 +3,7 @@ import { Navigate, Outlet, createBrowserRouter } from "react-router-dom"
 
 import { useAuth } from "@/app/auth"
 import { AppShell } from "@/app/app-shell"
+import { PaginaAgendaFinanceira } from "@/features/agenda/pages/pagina-agenda-financeira"
 import { PaginaConfiguracoes } from "@/features/configuracoes/pages/pagina-configuracoes"
 import { PaginaCartoes } from "@/features/contas/pages/pagina-cartoes"
 import { PaginaContas } from "@/features/contas/pages/pagina-contas"
@@ -92,6 +93,10 @@ export const router = createBrowserRouter([
           {
             path: "orcamentos",
             element: <PaginaOrcamentos />,
+          },
+          {
+            path: "agenda-financeira",
+            element: <PaginaAgendaFinanceira />,
           },
           {
             path: "metas",

@@ -1,11 +1,12 @@
 /* eslint-disable react-refresh/only-export-components */
 import * as React from "react"
+import { onAuthStateChanged } from "firebase/auth"
+import { auth } from "@/shared/lib/firebase"
 import {
   atualizarPreferenciasApi,
   logoutApi,
-  sessaoApi,
+  meApi,
 } from "@/features/autenticacao/api/autenticacao-api"
-import { garantirCsrfCookie } from "@/shared/lib/http"
 import { limparSessao } from "@/shared/lib/auth-storage"
 import {
   limparPreferenciasUsuario,
@@ -39,19 +40,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [moeda, setMoeda] = React.useState("BRL")
   const [fusoHorario, setFusoHorario] = React.useState("America/Sao_Paulo")
 
-  const carregarSessao = React.useCallback(async () => {
+  const carregarPerfil = React.useCallback(async () => {
     try {
-      await garantirCsrfCookie()
-      const sessao = await sessaoApi()
-      setEmail(sessao.email)
-      setNome(sessao.nome)
-      setMoeda(sessao.moedaPadrao)
-      setFusoHorario(sessao.fusoHorario)
+      const perfil = await meApi()
+      setEmail(perfil.email)
+      setNome(perfil.nome)
+      setMoeda(perfil.moedaPadrao)
+      setFusoHorario(perfil.fusoHorario)
       salvarPreferenciasUsuario({
-        moeda: sessao.moedaPadrao,
-        fusoHorario: sessao.fusoHorario,
+        moeda: perfil.moedaPadrao,
+        fusoHorario: perfil.fusoHorario,
       })
     } catch {
+      // Perfil não encontrado — limpa o estado
       limparSessao()
       limparPreferenciasUsuario()
       limparPerfilFinanceiroAtivoId()
@@ -59,28 +60,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setNome(null)
       setMoeda("BRL")
       setFusoHorario("America/Sao_Paulo")
-    } finally {
-      setCarregando(false)
     }
   }, [])
 
+  // Monitora o estado de autenticação do Firebase automaticamente.
+  // Isso substitui o polling via sessaoApi() e o refresh manual de tokens.
   React.useEffect(() => {
-    void carregarSessao()
-  }, [carregarSessao])
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        // Usuário logado — carrega o perfil do backend
+        await carregarPerfil()
+      } else {
+        // Usuário deslogado
+        limparSessao()
+        limparPreferenciasUsuario()
+        limparPerfilFinanceiroAtivoId()
+        setEmail(null)
+        setNome(null)
+        setMoeda("BRL")
+        setFusoHorario("America/Sao_Paulo")
+      }
+      setCarregando(false)
+    })
+
+    return () => unsubscribe()
+  }, [carregarPerfil])
 
   const entrar = React.useCallback(async () => {
-    setCarregando(true)
-    await carregarSessao()
-  }, [carregarSessao])
+    // Firebase onAuthStateChanged já cuida do estado — apenas recarrega o perfil
+    await carregarPerfil()
+  }, [carregarPerfil])
 
   const sair = React.useCallback(async () => {
     try {
-      await garantirCsrfCookie()
-      await logoutApi()
+      await logoutApi() // Firebase signOut
     } catch {
-      // O logout local ainda deve acontecer mesmo se a API falhar.
+      // Logout local acontece de qualquer forma
     }
-
     limparSessao()
     limparPreferenciasUsuario()
     limparPerfilFinanceiroAtivoId()
@@ -96,7 +112,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         moedaPadrao: preferencias.moeda,
         fusoHorario: preferencias.fusoHorario,
       })
-
       setMoeda(resposta.moedaPadrao)
       setFusoHorario(resposta.fusoHorario)
       salvarPreferenciasUsuario({
@@ -127,10 +142,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
 export function useAuth() {
   const contexto = React.useContext(AuthContext)
-
   if (!contexto) {
     throw new Error("useAuth deve ser usado dentro de AuthProvider")
   }
-
   return contexto
 }

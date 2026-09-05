@@ -1,81 +1,67 @@
-import axios, { AxiosHeaders } from "axios"
-import { limparSessao } from "@/shared/lib/auth-storage"
+import axios from "axios"
+import { auth } from "@/shared/lib/firebase"
 import { obterPerfilFinanceiroAtivoId } from "@/shared/lib/perfil-financeiro-storage"
+import { limparSessao } from "@/shared/lib/auth-storage"
+
+// Em produção, VITE_API_URL aponta para o backend na Vercel.
+// Em desenvolvimento, usa-se o proxy do Vite (/api → localhost:3000).
+const BASE_URL = import.meta.env.VITE_API_URL
+  ? `${import.meta.env.VITE_API_URL as string}/api/v1`
+  : "/api/v1"
 
 const http = axios.create({
-  baseURL: "/api/v1",
-  timeout: 8000,
-  withCredentials: true,
-  xsrfCookieName: "XSRF-TOKEN",
-  xsrfHeaderName: "X-XSRF-TOKEN",
+  baseURL: BASE_URL,
+  timeout: 30000,
 })
 
-let csrfInicializado = false
-let promessaCsrf: Promise<void> | null = null
-
-export async function garantirCsrfCookie() {
-  if (csrfInicializado) {
-    return
+// Injeta o Firebase ID Token automaticamente em cada requisição
+http.interceptors.request.use(async (config) => {
+  const user = auth.currentUser
+  if (user) {
+    const token = await user.getIdToken()
+    config.headers["Authorization"] = `Bearer ${token}`
   }
 
-  if (!promessaCsrf) {
-    promessaCsrf = http.get("/autenticacao/csrf").then(() => {
-      csrfInicializado = true
-    }).catch((erro) => {
-      promessaCsrf = null
-      throw erro
-    })
-  }
-
-  await promessaCsrf
-}
-
-http.interceptors.request.use((config) => {
   const perfilId = obterPerfilFinanceiroAtivoId()
-  const headers = AxiosHeaders.from(config.headers)
-
   if (perfilId) {
-    headers.set("X-Kofre-Perfil-Id", perfilId)
+    config.headers["X-Kofre-Perfil-Id"] = perfilId
   } else {
-    headers.delete("X-Kofre-Perfil-Id")
+    delete config.headers["X-Kofre-Perfil-Id"]
   }
 
-  config.headers = headers
   return config
 })
 
+// 401 → força refresh do token Firebase e retenta a requisição
 http.interceptors.response.use(
   (response) => response,
   async (error) => {
-    const requisicaoOriginal = error.config as
-      | ({ _retry?: boolean } & typeof error.config)
-      | undefined
+    const originalRequest = error.config as typeof error.config & {
+      _retry?: boolean
+    }
 
-    const url = String(requisicaoOriginal?.url ?? "")
-    const ehRotaAuthNaoRecursiva =
-      url.includes("/autenticacao/login") ||
-      url.includes("/autenticacao/cadastro") ||
-      url.includes("/autenticacao/refresh") ||
-      url.includes("/autenticacao/logout") ||
-      url.includes("/autenticacao/csrf") ||
-      url.includes("/autenticacao/sessao")
+    const url = String(originalRequest?.url ?? "")
+    const isAuthRoute =
+      url.includes("/autenticacao/cadastro")
 
     if (
       error.response?.status === 401 &&
-      requisicaoOriginal &&
-      !requisicaoOriginal._retry &&
-      !ehRotaAuthNaoRecursiva
+      originalRequest &&
+      !originalRequest._retry &&
+      !isAuthRoute
     ) {
-      requisicaoOriginal._retry = true
+      originalRequest._retry = true
 
       try {
-        await garantirCsrfCookie()
-        await http.post("/autenticacao/refresh")
-        return http(requisicaoOriginal)
+        const user = auth.currentUser
+        if (user) {
+          const token = await user.getIdToken(true) // força refresh
+          originalRequest.headers["Authorization"] = `Bearer ${token}`
+          return http(originalRequest)
+        }
       } catch {
         limparSessao()
         window.location.href = "/entrar"
-        return Promise.reject(error)
       }
     }
 
@@ -84,3 +70,8 @@ http.interceptors.response.use(
 )
 
 export { http }
+
+// Mantida para compatibilidade — não faz nada com Firebase Auth
+export async function garantirCsrfCookie() {
+  // Firebase Auth não usa CSRF — função mantida para não quebrar imports
+}

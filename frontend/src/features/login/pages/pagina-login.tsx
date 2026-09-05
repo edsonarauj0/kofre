@@ -53,13 +53,16 @@ export function PaginaLogin() {
     setMensagemErro(null)
 
     try {
+      // loginApi usa Firebase signInWithEmailAndPassword
       await loginMutation.mutateAsync(valores)
+      // Firebase onAuthStateChanged no AuthProvider já carregará o perfil automaticamente.
+      // A chamada a entrar() é mantida como fallback explícito.
       await entrar()
     } catch (erro) {
       setMensagemErro(
         extrairMensagemErroApi(
           erro,
-          "Nao foi possivel autenticar com o backend. Verifique suas credenciais e se a API esta em execucao."
+          "Credenciais invalidas. Verifique seu email e senha."
         )
       )
     }
