@@ -646,15 +646,17 @@ public class TransacaoService {
         transacao.setValorOriginal(valorOriginal);
         transacao.setDataLancamento(dataParcela);
         transacao.setObservacao(request.observacao());
-        transacao.setRecorrente(Boolean.TRUE.equals(request.recorrente()));
-        transacao.setDiaRecorrenciaMensal(Boolean.TRUE.equals(request.recorrente()) ? request.diaRecorrenciaMensal() : null);
+        boolean ehParcelada = quantidadeParcelas > 1;
+        boolean ehRecorrente = !ehParcelada && Boolean.TRUE.equals(request.recorrente());
+        transacao.setRecorrente(ehRecorrente);
+        transacao.setDiaRecorrenciaMensal(ehRecorrente ? request.diaRecorrenciaMensal() : null);
         transacao.setMeioPagamento(request.meioPagamento());
         transacao.setCompartilhada(compartilhada);
         transacao.setGrupoCompartilhamentoId(grupoCompartilhamentoId);
-        transacao.setParcelada(quantidadeParcelas > 1);
-        transacao.setParcelaNumero(quantidadeParcelas > 1 ? parcelaNumero : null);
-        transacao.setParcelaTotal(quantidadeParcelas > 1 ? quantidadeParcelas : null);
-        transacao.setGrupoParcelamentoId(quantidadeParcelas > 1 ? grupoParcelamentoId : null);
+        transacao.setParcelada(ehParcelada);
+        transacao.setParcelaNumero(ehParcelada ? parcelaNumero : null);
+        transacao.setParcelaTotal(ehParcelada ? quantidadeParcelas : null);
+        transacao.setGrupoParcelamentoId(ehParcelada ? grupoParcelamentoId : null);
         transacao.setConta(conta);
         transacao.setCategoria(categoria);
         transacao.setUsuario(usuario);
@@ -762,14 +764,26 @@ public class TransacaoService {
             Conta contaPrincipal,
             TransacaoRequest request,
             LocalDate dataBasePagamento) {
+        long mesesDeslocamento = request.dataLancamento() != null && dataBasePagamento != null
+                ? java.time.temporal.ChronoUnit.MONTHS.between(
+                        request.dataLancamento().withDayOfMonth(1),
+                        dataBasePagamento.withDayOfMonth(1))
+                : 0;
+        LocalDate dataVencimentoBase = request.dataVencimento() != null
+                ? request.dataVencimento().plusMonths(mesesDeslocamento)
+                : null;
+        LocalDate dataAgendamentoBase = request.dataAgendamentoPagamento() != null
+                ? request.dataAgendamentoPagamento().plusMonths(mesesDeslocamento)
+                : null;
+
         return resolverConfiguracaoPagamento(
                 usuarioId,
                 perfilFinanceiroId,
                 contaPrincipal,
                 request.tipo(),
-                normalizarDataVencimento(request.dataVencimento(), request.diaRecorrenciaMensal(), dataBasePagamento),
+                normalizarDataVencimento(dataVencimentoBase, request.diaRecorrenciaMensal(), dataBasePagamento),
                 normalizarStatusPagamento(request, contaPrincipal),
-                request.dataAgendamentoPagamento(),
+                dataAgendamentoBase,
                 request.dataPagamento(),
                 request.contaPagamentoId(),
                 dataBasePagamento);

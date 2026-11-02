@@ -366,7 +366,6 @@ public class FaturaCartaoImportacaoService {
             valorImportadoPdf = valorImportadoPdf.add(item.valor());
             itensHistorico.addAll(montarItensHistorico(item));
             totalItensProcessados++;
-            transacoesExistentesConta.addAll(transacoesCriadas);
         }
 
         if (transacoesCriadasIds.isEmpty()) {
